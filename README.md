@@ -1,6 +1,14 @@
 # AI Security Gateway
 
-This service receives a private copy of OTLP logs and traces. It samples each new service, asks a saved Mission Squad workflow to generate CEL rules, and sends extracted fields from matching events to a triage webhook. Signed triage verdicts appear as JSON on stdout.
+## How it works in your environment
+
+The gateway helps a security team decide which application events deserve a closer look. It runs alongside your OpenTelemetry Collector, the service that gathers log messages and traces of individual requests. The Collector continues sending those records to your usual monitoring tools and sends a second copy to the gateway. Applications keep serving requests while the gateway reviews that copy in the background.
+
+**When a new service appears**, the gateway collects a small sample of its events. By default, it sends the sample after 50 events or five minutes, whichever comes first. It masks values in fields with names such as `password` or `token`, then sends the sample to a learning workflow in Mission Squad. That workflow returns rules describing what to look for and which details to keep. The gateway checks and saves the rules for that service.
+
+**Once the rules are active**, the gateway checks incoming events locally. For example, a sign-in service might have a rule that skips routine health checks and keeps failed sign-ins. When a sign-in matches, the gateway can extract its time, user ID and source address and send those details to Mission Squad in a small batch. A second workflow reviews the batch and sends back its assessment. The gateway verifies who sent the response and writes the verdict to its own logs, where your team can review it.
+
+**To deploy it**, run one gateway container on the same private network as the Collector and give it a persistent volume at `/data`. That volume lets it remember each service’s rules after a restart. Configure the Collector to send its copy to the gateway on port `4318`. Give the gateway outbound access to Mission Squad, and put an HTTPS reverse proxy or Kubernetes Ingress in front of the callback listener on port `8443`. Publish just `/callbacks/learning` and `/callbacks/triage` there so Mission Squad can return rules and verdicts. Before starting the container, configure the two workflows in Mission Squad and supply their IDs and signing secrets as described below.
 
 ## Run
 
