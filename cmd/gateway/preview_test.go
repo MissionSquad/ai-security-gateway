@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -40,6 +41,7 @@ func TestPreviewReceivesTelemetryWithoutCredentials(t *testing.T) {
 			t.Error("preview exposed event contents")
 		}
 	}()
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 5 * time.Second}
 	for _, request := range []struct {
 		path, body string
 		status     int
@@ -49,11 +51,15 @@ func TestPreviewReceivesTelemetryWithoutCredentials(t *testing.T) {
 		{"/v1/logs", `{"invalid":true}`, 400},
 		{"/callbacks/learning", `{}`, 404},
 	} {
-		resp, err := http.Post("http://"+listener.Addr().String()+request.path, "application/json", strings.NewReader(request.body))
+		resp, err := client.Post("http://"+listener.Addr().String()+request.path, "application/json", strings.NewReader(request.body))
 		if err != nil {
 			t.Fatal(err)
 		}
+		_, readErr := io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
 		if resp.StatusCode != request.status {
 			t.Errorf("%s: got %d, want %d", request.path, resp.StatusCode, request.status)
 		}
