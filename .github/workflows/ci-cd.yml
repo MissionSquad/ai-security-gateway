@@ -16,6 +16,19 @@ jobs:
       - run: CGO_ENABLED=1 go test -race -coverprofile=coverage.out ./...
       - run: make build
 
+  semgrep:
+    name: Semgrep
+    if: github.event_name == 'pull_request'
+    runs-on: self-hosted
+    timeout-minutes: 10
+    container:
+      image: semgrep/semgrep@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: semgrep scan --config p/golang --error --metrics=off .
+
   image:
     needs: test
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))

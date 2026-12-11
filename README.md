@@ -12,6 +12,8 @@ The gateway helps a security team decide which application events deserve a clos
 
 ## Where the gateway fits
 
+### Hosted Mission Squad
+
 ```mermaid
 flowchart LR
     app["Your applications or the example sender"] -->|OTLP| collector
@@ -24,9 +26,35 @@ flowchart LR
         gateway -->|Live rules and run state| db[("SQLite volume")]
         ingress["Your HTTPS proxy or tunnel"] -->|Signed callbacks on port 8443| gateway
     end
-    gateway -.->|Live mode: learning samples and triage batches| msq["External Mission Squad"]
+    gateway -.->|Live mode: learning samples and triage batches| msq["Hosted Mission Squad at agents.missionsquad.ai"]
     msq -.->|Generated rules and triage verdicts| ingress
 ```
+
+### Self-hosted Mission Squad
+
+With a self-hosting license from Mission Squad, you can point the gateway at an existing Mission Squad installation in your own environment. The example below shows two deployments you operate.
+
+```mermaid
+flowchart LR
+    subgraph monitoring["Your monitoring deployment"]
+        apps["Applications"] -->|OTLP| collector["OpenTelemetry Collector"]
+        collector -->|Logs, traces and metrics| es[("Elasticsearch")]
+        es --> views["Kibana and Grafana"]
+        collector -->|Copy of logs and traces| gw["AI Security Gateway"]
+        gw -->|Rules and run state| db[("SQLite volume")]
+        proxy["Gateway HTTPS reverse proxy"] -->|HTTP to port 8443| gw
+    end
+    subgraph platform["Your licensed Mission Squad deployment"]
+        api["Your Mission Squad API"]
+        api -->|Learning sample| learn["Schema Architect workflow"]
+        api -->|Triage batch| triage["Security Triage workflow or factory"]
+    end
+    gw -->|Requests to MSQ_BASE_URL| api
+    learn -->|Signed rules to /callbacks/learning| proxy
+    triage -->|Signed verdict to /callbacks/triage| proxy
+```
+
+Set `MSQ_BASE_URL` to the address the **gateway calls**, such as `https://msq.example.com`. Set `PUBLIC_CALLBACK_BASE_URL` to the public HTTPS address **Mission Squad calls back**, such as `https://security-gateway.example.com`. Route both callback paths through that proxy to the gateway. Use the API key, workflow ID, webhook ID, and signing secrets from your licensed installation when configuring the [live Compose override](compose.live.yaml).
 
 ## Try the monitoring stack locally
 
