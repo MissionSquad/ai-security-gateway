@@ -116,3 +116,7 @@ The gateway persists active configurations, learning run secrets and processed c
 Run `make test` for the race-enabled package and HTTP integration tests, `make vet` for static analysis and `make build` for a CGO-disabled binary. The Go race detector requires CGO for testing. The integration suite uses a local Mission Squad HTTP stand-in and a real SQLite database.
 
 The included GitHub Actions workflow checks pushes and pull requests and publishes Linux amd64 and arm64 images to GHCR on pushes to main and version tags.
+
+## License
+
+The AI Security Gateway is source-available. You may inspect, modify and run it for your own operations, including in a commercial business. Keep Mission Squad’s attribution and identify your changes. Reselling the gateway, bundling it in a product for others, or operating it as a hosted or managed service for customers requires a separate written agreement with Mission Squad. The Mission Squad platform has its own licensing terms. [Full gateway license](LICENSE)

@@ -11,6 +11,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=builder --chown=65532:65532 /out/data /data
 COPY --from=builder /out/ai-security-gateway /app/ai-security-gateway
+COPY LICENSE /app/LICENSE
 EXPOSE 4318 8443
 USER nonroot:nonroot
 ENTRYPOINT ["/app/ai-security-gateway"]

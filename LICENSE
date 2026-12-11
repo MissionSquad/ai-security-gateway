@@ -1,0 +1,62 @@
+Mission Squad AI Security Gateway Source-Available License
+Version 1.0
+
+Copyright (c) 2026 Mission Squad. All rights reserved.
+
+1. Scope
+
+These terms apply to the AI Security Gateway code, documentation and
+configuration supplied by Mission Squad under this license (the "Gateway").
+"You" means the individual or organization exercising the permissions below.
+Third-party components remain subject to their respective licenses. Access to
+the Mission Squad hosted service and use of the self-hosted Mission Squad
+platform are governed by their separate terms.
+
+2. Permitted use
+
+Mission Squad grants you a worldwide, royalty-free, nonexclusive license to
+inspect, copy, build, run and modify the Gateway for your own evaluation or
+internal operations, including the operations of a commercial business. You
+may use the Gateway to monitor your own customer-facing applications. You may
+make copies available to your employees and contractors solely to exercise
+these permissions on your behalf, provided you require them to comply with
+these terms and are responsible for their use.
+
+3. Attribution
+
+Keep this license and all applicable copyright and attribution notices with
+each copy, including modified versions and binary or container distributions
+permitted under these terms. Identify your changes in modified versions.
+You may identify yourself as the author of your changes. You may not claim
+authorship of Mission Squad's original work or imply Mission Squad endorses
+your version. No trademark rights are granted beyond identifying the origin
+of the Gateway.
+
+4. Uses requiring a separate agreement
+
+Except as expressly permitted above, you need a separate written agreement
+with Mission Squad to distribute, sublicense, sell or otherwise supply the
+Gateway or a modified version to a third party, whether alone or bundled with
+another product. You also need such an agreement to offer the Gateway's
+functionality to third parties as a hosted or managed service, including
+processing a customer's telemetry on its behalf, whether or not you charge
+a fee. These restrictions apply to source code, binaries and container images.
+
+You may exercise rights granted independently by applicable law or, for a
+public GitHub repository, by GitHub's terms for use on GitHub, including
+viewing and forking the repository there. You may submit proposed changes
+to Mission Squad.
+
+5. Termination
+
+Your permissions under this license terminate if you breach its terms. Upon
+termination, you must cease exercising the permissions granted by this license.
+Mission Squad reserves all rights it has not expressly granted.
+
+6. Warranty and liability
+
+To the extent permitted by law, the Gateway is provided "as is", without
+warranty of any kind, including warranties of merchantability, fitness for
+a particular purpose and noninfringement. To the extent permitted by law,
+Mission Squad and its contributors shall have no liability for damages arising
+from use of the Gateway or inability to use it.
