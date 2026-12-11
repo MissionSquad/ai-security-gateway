@@ -1,0 +1,16 @@
+services:
+  ai-security-gateway:
+    command: []
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    environment:
+      MSQ_BASE_URL: ${MSQ_BASE_URL:-https://agents.missionsquad.ai}
+      PUBLIC_CALLBACK_BASE_URL: ${PUBLIC_CALLBACK_BASE_URL:?Set the public HTTPS callback origin}
+      MSQ_API_KEY: ${MSQ_API_KEY:?Set the workflow API key}
+      MSQ_LEARNING_WORKFLOW_ID: ${MSQ_LEARNING_WORKFLOW_ID:?Set the learning workflow ID}
+      MSQ_TRIAGE_WEBHOOK_ID: ${MSQ_TRIAGE_WEBHOOK_ID:?Set the triage webhook ID}
+      MSQ_TRIAGE_WEBHOOK_SECRET: ${MSQ_TRIAGE_WEBHOOK_SECRET:?Set the inbound webhook signing secret}
+      MSQ_TRIAGE_CALLBACK_SECRET: ${MSQ_TRIAGE_CALLBACK_SECRET:?Set the triage callback secret}
+      SAMPLE_MAX_EVENTS: ${SAMPLE_MAX_EVENTS:-2}
+    ports:
+      - "127.0.0.1:${CALLBACK_PORT:-8443}:8443"

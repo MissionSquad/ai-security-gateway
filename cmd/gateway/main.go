@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net"
@@ -158,10 +159,16 @@ func serve(ctx context.Context, cfg config.Config, db *sql.DB, engine *filter.En
 }
 
 func main() {
+	preview := flag.Bool("preview", false, "accept OTLP and report first service/signal pairs without credentials or forwarding")
+	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	if err := run(ctx); err != nil {
+	start := run
+	if *preview {
+		start = runPreview
+	}
+	if err := start(ctx); err != nil {
 		slog.Error("gateway stopped", "error", err)
 		os.Exit(1)
 	}
