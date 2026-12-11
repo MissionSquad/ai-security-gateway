@@ -10,6 +10,57 @@ The gateway helps a security team decide which application events deserve a clos
 
 **To deploy it**, run one gateway container on the same private network as the Collector and give it a persistent volume at `/data`. That volume lets it remember each service’s rules after a restart. Configure the Collector to send its copy to the gateway on port `4318`. Give the gateway outbound access to Mission Squad, and put an HTTPS reverse proxy or Kubernetes Ingress in front of the callback listener on port `8443`. Publish just `/callbacks/learning` and `/callbacks/triage` there so Mission Squad can return rules and verdicts. Before starting the container, configure the two workflows in Mission Squad and supply their IDs and signing secrets as described below.
 
+## Where the gateway fits
+
+```mermaid
+flowchart LR
+    app["Your applications or the example sender"] -->|OTLP| collector
+    subgraph local["Your monitoring environment"]
+        collector["OpenTelemetry Collector"]
+        collector -->|Logs, traces and metrics| es[("Elasticsearch")]
+        es --> kibana["Kibana"]
+        es --> grafana["Grafana"]
+        collector -->|Copy of logs and traces| gateway["AI Security Gateway"]
+        gateway -->|Live rules and run state| db[("SQLite volume")]
+        ingress["Your HTTPS proxy or tunnel"] -->|Signed callbacks on port 8443| gateway
+    end
+    gateway -.->|Live mode: learning samples and triage batches| msq["External Mission Squad"]
+    msq -.->|Generated rules and triage verdicts| ingress
+```
+
+## Try the monitoring stack locally
+
+From the root of this repository, start the [Compose example](compose.yaml) with Docker Compose v2. Allow about 6 GB of Docker memory for the monitoring services. The first start downloads the images and builds the gateway from source.
+
+```sh
+docker compose up -d
+```
+
+The example follows the monitoring reference’s OTLP pipeline. Elasticsearch stores all three signals, Kibana and Grafana read from Elasticsearch, and the Collector also sends logs and traces to the gateway. A one-shot sender submits a failed sign-in from `example-auth`. Its successful exit is expected. The gateway starts in local preview mode and logs the first log and trace it sees for each service. Preview requires no account and sends no telemetry to Mission Squad.
+
+```sh
+docker compose logs sample ai-security-gateway
+curl -s 'http://localhost:9200/logs-observability-default/_count'
+```
+
+After the Collector flushes the sample, the count should be at least one. Open Grafana’s Explore view and query **Elasticsearch Logs**, or create a Kibana data view for `logs-observability-default` with `@timestamp` as the time field. The example binds its published ports to loopback for local use. [Grafana](http://localhost:3000) · [Kibana](http://localhost:5601)
+
+To try your own application on the host, point its OTLP HTTP exporter at `http://localhost:4318` or its gRPC exporter at `localhost:4317`. Applications on the Compose network can use the hostname `otel-gateway`. To integrate an existing Collector, copy the `otlphttp/security` exporter and add it alongside your existing exporters in the logs and traces pipelines. [Example Collector configuration](deploy/example/collector.yaml)
+
+### Enable live learning and triage
+
+1. Create the learning workflow and triage webhook in your Mission Squad account. The default API is [hosted Mission Squad](https://agents.missionsquad.ai). For a licensed self-hosted installation, set `MSQ_BASE_URL` to a URL reachable from the gateway container. An installation on the Docker host can use `host.docker.internal` with the installation’s port.
+2. Copy `.env.example` to `.env` and enter your API key, IDs, signing secrets, and public HTTPS callback base URL. Configure your HTTPS proxy or tunnel to forward the two callback paths to the Docker host’s loopback port 8443. Configure the webhook’s callback URL as `PUBLIC_CALLBACK_BASE_URL/callbacks/triage`.
+3. Start the live configuration and send the sample. The example uses two events to trigger learning. After the learning callback activates the rule, run the sender again to exercise triage for events that match it.
+
+```sh
+docker compose -f compose.yaml -f compose.live.yaml up -d
+docker compose run --rm sample
+docker compose logs -f ai-security-gateway
+```
+
+Use `docker compose down` to stop the example. Named volumes keep the monitoring data and live gateway state for the next run. The Cloudflare poller and device-specific syslog inputs in the monitoring reference require site credentials or hardware and are outside this OTLP example.
+
 ## Run
 
 Build with Go 1.27.5 or newer using `make build`, or build the nonroot Linux image using `make docker-build`. Run one gateway per SQLite database. Mount a persistent, writable directory at `/data` (container UID 65532), or set `DB_PATH` to a file in an existing writable directory.
