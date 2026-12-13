@@ -1,4 +1,6 @@
-# AI Security Gateway
+# Keensoc Edge Gateway
+
+The Keensoc edge daemon builds as `keensocd`. Update scripts that invoke `bin/ai-security-gateway` directly to use `bin/keensocd`. The Compose service is still named `ai-security-gateway`.
 
 ## How it works in your environment
 
@@ -110,7 +112,7 @@ Supply the following environment variables through your deployment's secret and 
 | SAMPLE_MAX_EVENTS | Defaults to 50 per service |
 | SAMPLE_MAX_WINDOW_SEC | Defaults to 300 seconds from the first sample |
 
-Start the binary with `./bin/ai-security-gateway`. Keep the OTLP port on the collector network. Route the two public callback paths through your HTTPS reverse proxy to the HTTP callback listener. Configure the triage webhook with a callback URL ending in `/callbacks/triage` and the same callback secret as the gateway. The gateway supplies the learning callback URL when it starts each run.
+Start the binary with `./bin/keensocd`. Keep the OTLP port on the collector network. Route the two public callback paths through your HTTPS reverse proxy to the HTTP callback listener. Configure the triage webhook with a callback URL ending in `/callbacks/triage` and the same callback secret as the gateway. The gateway supplies the learning callback URL when it starts each run.
 
 The [collector example](deploy/otel-collector-config.yaml) sends both signals to the debug exporter and the gateway. When integrating an existing Collector, add the gateway exporter alongside the existing exporters for logs and traces.
 

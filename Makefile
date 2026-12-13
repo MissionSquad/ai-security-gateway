@@ -7,7 +7,7 @@ vet:
 	CGO_ENABLED=0 go vet ./...
 
 build:
-	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/ai-security-gateway ./cmd/gateway
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/keensocd ./cmd/gateway
 
 docker-build:
 	docker build -t ai-security-gateway:local .
