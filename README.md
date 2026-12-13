@@ -150,3 +150,20 @@ The included GitHub Actions workflow checks pushes and pull requests and publish
 ## License
 
 The AI Security Gateway is source-available. You may inspect, modify and run it for your own operations, including in a commercial business. Keep Mission Squad’s attribution and identify your changes. Reselling the gateway, bundling it in a product for others, or operating it as a hosted or managed service for customers requires a separate written agreement with Mission Squad. The Mission Squad platform has its own licensing terms. [Full gateway license](LICENSE)
+
+## Local processing measurements
+
+Standalone shutdown logs cumulative `raw_events`, `queued_events` and `queue_lost`
+receiver counters. These count normalized events, not requests. A full queue is
+reported separately from downstream CEL exclusions; malformed OTLP does not count
+as a normalized event. Counters have no service labels and reset on restart.
+OTLP success response and preview behavior are unchanged.
+
+Run `go test ./internal/otlp -run '^$' -bench BenchmarkReceiverJSON -benchmem`
+for an allocation/throughput baseline of an in-process JSON log receiver fixture.
+This includes HTTP request/recorder construction and does not measure a real
+network, primary exporter, model, CEL pipeline, tail latency or durable delivery.
+Full KS-E08 incident-corpus/exporter acceptance remains pending; no production
+throughput or loss claim follows from this microbenchmark. KS-E02 free-text
+redaction policy also remains pending; structured nested credential redaction is
+covered without enabling paired mode or issuing gateway credentials.

@@ -111,8 +111,9 @@ func serve(ctx context.Context, cfg config.Config, db *sql.DB, engine *filter.En
 	}()
 	var gate sync.RWMutex
 	var dropped atomic.Uint64
+	metrics := &otlp.Metrics{}
 	closed := false
-	ingest := server(otlp.NewReceiver(func(event otlp.Event) bool {
+	ingest := server(otlp.NewReceiverWithMetrics(func(event otlp.Event) bool {
 		gate.RLock()
 		defer gate.RUnlock()
 		if closed {
@@ -128,7 +129,7 @@ func serve(ctx context.Context, cfg config.Config, db *sql.DB, engine *filter.En
 			}
 			return false
 		}
-	}))
+	}, metrics))
 	callback := server(callbacks.New(db, engine, cfg.TriageCallbackSecret))
 	serveErr := make(chan error, 2)
 	go func() { serveErr <- ingest.Serve(internal) }()
@@ -149,6 +150,7 @@ func serve(ctx context.Context, cfg config.Config, db *sql.DB, engine *filter.En
 	close(events)
 	gate.Unlock()
 	<-drained
+	slog.Info("ingest totals", "metrics", metrics.Snapshot())
 	samples.Close()
 	batchErr := batches.FlushAll(shutdown)
 	callbackErr := callback.Shutdown(shutdown)

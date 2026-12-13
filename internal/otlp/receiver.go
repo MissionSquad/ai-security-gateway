@@ -31,6 +31,11 @@ type Event struct {
 // NewReceiver accepts OTLP HTTP export requests. emit must enqueue without blocking;
 // false indicates a full queue, in which case the event is deliberately dropped.
 func NewReceiver(emit func(Event) bool) http.Handler {
+	return NewReceiverWithMetrics(emit, nil)
+}
+
+// NewReceiverWithMetrics preserves OTLP responses while recording bounded counters.
+func NewReceiverWithMetrics(emit func(Event) bool, metrics *Metrics) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/logs" && r.URL.Path != "/v1/traces" {
 			http.NotFound(w, r)
@@ -87,8 +92,16 @@ func NewReceiver(emit func(Event) bool) http.Handler {
 			return
 		}
 		send := func(e Event) {
-			if emit != nil {
-				emit(e)
+			if metrics != nil {
+				metrics.raw.Add(1)
+			}
+			accepted := emit != nil && emit(e)
+			if metrics != nil {
+				if accepted {
+					metrics.queued.Add(1)
+				} else {
+					metrics.lost.Add(1)
+				}
 			}
 		}
 		switch v := msg.(type) {
