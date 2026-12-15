@@ -4,6 +4,7 @@ package paired
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -11,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math/rand/v2"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -305,7 +305,9 @@ func (c *Client) Run(ctx context.Context) error {
 			} else if err != nil && ctx.Err() == nil {
 				slog.Warn("edge heartbeat", "error", err)
 			}
-			timer.Reset(time.Duration(28+rand.IntN(5)) * time.Second)
+			var jitter [1]byte
+			rand.Read(jitter[:])
+			timer.Reset(time.Duration(28+jitter[0]%5) * time.Second)
 		}
 	}
 }
