@@ -36,6 +36,7 @@ type Client struct {
 	raw, drops          uint64
 	Dropped             atomic.Uint64
 	applyErrors         map[string]string
+	validations         []validation
 	wake                chan struct{}
 	samples             *sampler.Sampler
 	learning            sync.Map
@@ -47,11 +48,19 @@ type revision struct {
 	Digest      string
 	YAMLConfig  string
 }
+type validation struct {
+	ServiceName string `json:"serviceName"`
+	Revision    int64  `json:"revision"`
+	Digest      string `json:"digest"`
+	Valid       bool   `json:"valid"`
+	Error       string `json:"error,omitempty"`
+}
 type response struct {
-	Success        bool
-	GatewayID      string
-	UpdatedConfigs []revision
-	Commands       []struct{ ID, Type, ServiceName string }
+	CandidateConfigs []revision
+	Success          bool
+	GatewayID        string
+	UpdatedConfigs   []revision
+	Commands         []struct{ ID, Type, ServiceName string }
 }
 
 func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
@@ -201,6 +210,9 @@ func (c *Client) heartbeat(ctx context.Context) error {
 		"celDroppedPerSec":          float64(d-c.drops) / window,
 		"batchesDispatchedLastHour": batches, "windowSeconds": window, "queueLost": m.QueueLost,
 	}
+	if len(c.validations) > 0 {
+		body["validations"] = c.validations
+	}
 	if c.gateway != "" {
 		body["gatewayId"] = c.gateway
 	}
@@ -232,6 +244,23 @@ func (c *Client) heartbeat(ctx context.Context) error {
 		}
 	}
 	clear(c.applyErrors)
+	// A candidate may compile successfully but only an approved revision can
+	// alter local rules. Bind each result to the exact bytes and revision.
+	c.validations = c.validations[:0]
+	for _, r := range reply.CandidateConfigs {
+		if len(c.validations) >= 50 {
+			break
+		}
+		if !validName(r.ServiceName) || r.Revision <= 0 || r.Digest != digest(r.YAMLConfig) {
+			continue
+		}
+		_, err := c.compile(r)
+		result := validation{ServiceName: r.ServiceName, Revision: r.Revision, Digest: r.Digest, Valid: err == nil}
+		if err != nil {
+			result.Error = "INVALID_CEL_OR_SCHEMA"
+		}
+		c.validations = append(c.validations, result)
+	}
 	for _, r := range reply.UpdatedConfigs {
 		if !validName(r.ServiceName) {
 			continue
@@ -252,13 +281,21 @@ func (c *Client) heartbeat(ctx context.Context) error {
 	return nil
 }
 
+func (c *Client) compile(r revision) (*filter.CompiledServiceRule, error) {
+	rule, err := c.engine.CompileAndValidate(r.YAMLConfig)
+	if err != nil || rule.ServiceName != r.ServiceName || rule.BatchSize > 1000 || !rule.HasField(allowedField) {
+		return nil, errors.New("invalid rule")
+	}
+	return rule, nil
+}
+
 func (c *Client) apply(ctx context.Context, r revision) error {
 	if r.Mode != "ACTIVE" || r.Revision <= 0 || r.Digest != digest(r.YAMLConfig) {
 		return errors.New("unapproved or corrupt config")
 	}
-	rule, err := c.engine.CompileAndValidate(r.YAMLConfig)
-	if err != nil || rule.ServiceName != r.ServiceName || rule.BatchSize > 1000 || !rule.HasField(allowedField) {
-		return errors.New("invalid rule")
+	rule, err := c.compile(r)
+	if err != nil {
+		return err
 	}
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {

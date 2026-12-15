@@ -114,13 +114,29 @@ func TestProtocolReplayAndScope(t *testing.T) {
 	if err := c.deliver(ctx); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal(err)
 	}
+	bad := strings.Replace(yaml, "severity_number >= 17", "severity_number >= secret_operand", 1)
+	candidates, _ := json.Marshal(map[string]any{"gatewayId": "A", "success": true, "candidateConfigs": []revision{
+		{"auth", "PENDING_APPROVAL", 2, digest(bad), bad},
+		{"auth", "PENDING_APPROVAL", 3, digest(yaml), yaml},
+	}})
+	replies <- string(candidates)
+	if err := c.heartbeat(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-requests
+	if engine.Lookup("auth") != nil {
+		t.Fatal("candidate activated before approval")
+	}
 	response := map[string]any{"success": true, "gatewayId": "A", "updatedConfigs": []any{map[string]any{"mode": "ACTIVE", "serviceName": "auth", "revision": 4, "digest": digest(yaml), "yamlConfig": yaml}}}
 	raw, _ := json.Marshal(response)
 	replies <- string(raw)
 	if err := c.heartbeat(ctx); err != nil {
 		t.Fatal(err)
 	}
-	<-requests
+	proof := string(<-requests)
+	if strings.Contains(proof, "secret_operand") || !strings.Contains(proof, `"valid":false`) || !strings.Contains(proof, `"valid":true`) || !strings.Contains(proof, digest(yaml)) {
+		t.Fatal(proof)
+	}
 	rule := engine.Lookup("auth")
 	if rule == nil {
 		t.Fatal("missing active config")
