@@ -31,6 +31,8 @@ type serviceCounter struct {
 	Dropped   uint64 `json:"dropped"`
 }
 type Client struct {
+	pendingCounters     map[string]serviceCounter
+	counterWindowID     string
 	counterMu           sync.Mutex
 	counters            map[string]serviceCounter
 	db                  *sql.DB
@@ -229,14 +231,18 @@ func (c *Client) heartbeat(ctx context.Context) error {
 	now := time.Now()
 	m, d := c.metrics.Snapshot(), c.Dropped.Load()
 	window := max(1, now.Sub(c.last).Seconds())
-	c.counterMu.Lock()
-	windowCounters := make(map[string]serviceCounter, len(c.counters))
-	for k, v := range c.counters {
-		windowCounters[k] = v
+	if c.pendingCounters == nil {
+		c.counterMu.Lock()
+		c.pendingCounters = c.counters
+		if c.pendingCounters == nil {
+			c.pendingCounters = map[string]serviceCounter{}
+		}
+		c.counters = nil
+		c.counterMu.Unlock()
+		c.counterWindowID = rand.Text()
 	}
-	c.counterMu.Unlock()
 	body := map[string]any{
-		"serviceCounters": windowCounters,
+		"serviceCounters": c.pendingCounters, "counterWindowId": c.counterWindowID,
 		"protocolVersion": 1, "version": Version,
 		"configVersions": versions, "acknowledgedCommands": acks, "applyErrors": c.applyErrors,
 		"rawEventsPerSec":           float64(m.RawEvents-c.raw) / window,
@@ -271,18 +277,7 @@ func (c *Client) heartbeat(ctx context.Context) error {
 		c.gateway = reply.GatewayID
 	}
 	c.raw, c.drops, c.last = m.RawEvents, d, now
-	c.counterMu.Lock()
-	for name, delta := range windowCounters {
-		v := c.counters[name]
-		v.Evaluated -= delta.Evaluated
-		v.Dropped -= delta.Dropped
-		if v.Evaluated == 0 {
-			delete(c.counters, name)
-		} else {
-			c.counters[name] = v
-		}
-	}
-	c.counterMu.Unlock()
+	c.pendingCounters = nil
 	for _, id := range acks {
 		if _, err = c.db.ExecContext(ctx, "DELETE FROM edge_commands WHERE id=?", id); err != nil {
 			return err

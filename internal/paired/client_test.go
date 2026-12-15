@@ -168,12 +168,19 @@ func TestProtocolReplayAndScope(t *testing.T) {
 	if err := c.heartbeat(ctx); err == nil {
 		t.Fatal("accepted invalid heartbeat")
 	}
-	<-requests
+	var failed map[string]any
+	if err := json.Unmarshal(<-requests, &failed); err != nil {
+		t.Fatal(err)
+	}
 	replies <- `{"success":true,"gatewayId":"A","commands":[{"id":"cmd1","type":"relearn","serviceName":"auth"}]}`
 	if err := c.heartbeat(ctx); err != nil {
 		t.Fatal(err)
 	}
 	ack := string(<-requests)
+	var retry map[string]any
+	if err := json.Unmarshal([]byte(ack), &retry); err != nil || retry["counterWindowId"] == nil || retry["counterWindowId"] != failed["counterWindowId"] {
+		t.Fatal("lost counter window on retry")
+	}
 	if !strings.Contains(ack, `"auth":{"evaluated":2,"dropped":1}`) || !strings.Contains(ack, `"auth":4`) || !strings.Contains(ack, `"batchesDispatchedLastHour":1`) {
 		t.Fatal(ack)
 	}
