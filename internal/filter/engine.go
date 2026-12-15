@@ -225,3 +225,13 @@ func jsonValue(v ref.Val) (any, error) {
 	}
 	return value, nil
 }
+
+// HasField checks whether a rule can emit at least one permitted output.
+func (r *CompiledServiceRule) HasField(allowed func(string) bool) bool {
+	for name := range r.fields {
+		if allowed(name) {
+			return true
+		}
+	}
+	return false
+}

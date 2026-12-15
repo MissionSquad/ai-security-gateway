@@ -1,0 +1,188 @@
+package paired
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MissionSquad/ai-security-gateway/internal/batcher"
+	"github.com/MissionSquad/ai-security-gateway/internal/config"
+	"github.com/MissionSquad/ai-security-gateway/internal/filter"
+	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
+	"github.com/MissionSquad/ai-security-gateway/internal/store"
+)
+
+const yaml = `version: "1.0"
+service_name: auth
+filtering:
+  include_conditions: ['severity_number >= 17']
+extraction:
+  fields:
+    severity_number: severity_number
+    source_ip: 'attributes["client.address"]'
+    event_type: body
+`
+
+func TestProtocolReplayAndScope(t *testing.T) {
+	ctx := context.Background()
+	token := "ksg_" + strings.Repeat("a", 64)
+	requests := make(chan []byte, 30)
+	replies := make(chan string, 30)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.Header.Get("Content-Type") != "application/json" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ksg_") {
+			t.Error("bad request headers")
+		}
+		payload, _ := io.ReadAll(r.Body)
+		requests <- payload
+		switch r.URL.Path {
+		case "/v1/edge/heartbeat":
+			fmt.Fprint(w, <-replies)
+		case "/v1/edge/samples", "/v1/edge/batches":
+			reply := <-replies
+			if reply == "retry" {
+				w.WriteHeader(503)
+				return
+			}
+			w.WriteHeader(202)
+			fmt.Fprint(w, reply)
+		default:
+			t.Error(r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	cfg := config.Config{EdgeURL: server.URL, GatewayToken: token, SampleMaxEvents: 10, SampleWindow: time.Hour}
+	path := filepath.Join(t.TempDir(), "edge.db")
+	database := func() *sql.DB {
+		db, err := store.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		return db
+	}
+	db := database()
+	engine, _ := filter.New()
+	connect := func() (*Client, error) { return open(ctx, cfg, db, engine, &otlp.Metrics{}, server.Client().Transport) }
+	const first = `{"success":true,"gatewayId":"A","updatedConfigs":[],"commands":[]}`
+	const receipt = `{"success":true,"receiptId":"r","status":"queued"}`
+	replies <- first
+	c, err := connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-requests
+	event := otlp.Event{ServiceName: "auth", SignalType: "log", SeverityNumber: 17, Body: "sensitive", Attributes: map[string]any{"token": "sensitive", "client.address": "192.0.2.2", "user.id": map[string]any{"info": "sensitive"}}, ResourceAttrs: map[string]any{"authorization": "sensitive"}}
+	c.Observe(event, false)
+	c.Close()
+	replies <- "retry"
+	if err := c.deliver(ctx); err != nil {
+		t.Fatal(err)
+	}
+	original := string(<-requests)
+	if strings.Contains(original, "sensitive") || !strings.Contains(original, "192.0.2.2") || !strings.Contains(original, "sample_events") {
+		t.Fatal(original)
+	}
+	db.Close()
+	db = database()
+	replies <- first
+	c, err = connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	<-requests
+	if _, err := db.Exec("UPDATE edge_outbox SET retry_at=0"); err != nil {
+		t.Fatal(err)
+	}
+	replies <- receipt
+	if err := c.deliver(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if string(<-requests) != original {
+		t.Fatal("retry changed payload")
+	}
+	if err := c.deliver(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	response := map[string]any{"success": true, "gatewayId": "A", "updatedConfigs": []any{map[string]any{"mode": "ACTIVE", "serviceName": "auth", "revision": 4, "digest": digest(yaml), "yamlConfig": yaml}}}
+	raw, _ := json.Marshal(response)
+	replies <- string(raw)
+	if err := c.heartbeat(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-requests
+	rule := engine.Lookup("auth")
+	if rule == nil {
+		t.Fatal("missing active config")
+	}
+	for _, r := range []revision{{"auth", "ACTIVE", 3, digest(yaml), yaml}, {"auth", "ACTIVE", 4, digest(yaml + "\n"), yaml + "\n"}, {"auth", "ACTIVE", 5, "bad", yaml}, {"auth", "PENDING_APPROVAL", 5, digest(yaml), yaml}, {"wrong", "ACTIVE", 5, digest(yaml), yaml}, {"auth", "ACTIVE", 5, digest("bad"), "bad"}} {
+		if c.apply(ctx, r) == nil || engine.Lookup("auth") != rule {
+			t.Fatal("invalid update applied", r)
+		}
+	}
+	fields, err := rule.Evaluate(Sanitize(event))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields["password"] = "sensitive"
+	if err := c.Batch(ctx, batcher.Payload{Service: "auth", EventCount: 1, Events: []map[string]any{fields}}); err != nil {
+		t.Fatal(err)
+	}
+	replies <- receipt
+	if err := c.deliver(ctx); err != nil {
+		t.Fatal(err)
+	}
+	batch := string(<-requests)
+	if strings.Contains(batch, "sensitive") || !strings.Contains(batch, "192.0.2.2") || strings.Contains(batch, "message") {
+		t.Fatal(batch)
+	}
+	replies <- `{"success":true,"gatewayId":"A","commands":[{"id":"cmd1","type":"relearn","serviceName":"auth"}]}`
+	if err := c.heartbeat(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ack := string(<-requests)
+	if !strings.Contains(ack, `"auth":4`) || !strings.Contains(ack, `"batchesDispatchedLastHour":1`) {
+		t.Fatal(ack)
+	}
+	c.Observe(event, true)
+	c.Close()
+	if engine.Lookup("auth") != rule {
+		t.Fatal("relearn replaced active rule")
+	}
+	replies <- first
+	if err := c.heartbeat(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(<-requests), "cmd1") {
+		t.Fatal("missing command acknowledgement")
+	}
+	cfg.GatewayToken = "ksg_" + strings.Repeat("b", 64)
+	replies <- `{"success":true,"gatewayId":"B"}`
+	if _, err := connect(); !errors.Is(err, denied) {
+		t.Fatal("cross workspace reuse", err)
+	}
+	if strings.Contains(string(<-requests), `"auth"`) {
+		t.Fatal("sent old scope with unverified token")
+	}
+	replies <- first
+	replies <- first
+	rotated, err := connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated.Close()
+	cfg.EdgeURL = ""
+	if _, err := connect(); err == nil {
+		t.Fatal("paired to standalone downgrade")
+	}
+}

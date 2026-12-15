@@ -2,7 +2,26 @@
 
 The Keensoc edge daemon builds as `keensocd`. Update scripts that invoke `bin/ai-security-gateway` directly to use `bin/keensocd`. The Compose service is still named `ai-security-gateway`.
 
-## How it works in your environment
+## Pair with the Keensoc control plane
+
+Use this mode with a Keensoc API that implements the v1 edge endpoints and an authorized workspace with the required model and execution settings. Register the gateway in that workspace and store its one-time bearer token in your secret manager. Supply the token as `KEENSOC_GATEWAY_TOKEN` and run:
+
+```sh
+export KEENSOC_API_URL=https://test.keensoc.ai
+export DB_PATH=/data/paired.db
+export OTLP_LISTEN_ADDR=:4318
+./bin/keensocd
+```
+
+Use the matching production or private HTTPS origin for other installations. For a private CA, mount its trust bundle and set `SSL_CERT_FILE`. Redirects are refused. Do not supply the standalone API, webhook or callback settings in paired mode. Keep the OTLP listener private. The daemon opens no callback listener in this mode. Explicit `-preview` still runs offline.
+
+- First startup requires a successful authenticated POST to `/v1/edge/heartbeat`. The SQLite volume belongs to one gateway on one API origin. On rotation, replace the token and restart. A new token must prove the existing binding before receiving any service names. Use a fresh volume to move to another gateway, client or mode. Protect the volume as sensitive operational data.
+- Every roughly 30 seconds the daemon reports observed rates, queue loss, hourly dispatch count and applied service revisions. It checks the SHA-256 digest of approved YAML, compiles CEL, commits a newer revision and swaps the running rule. Rejected changes preserve the last good rule and appear on the following heartbeat. Rollback requires a new higher revision. Relearning samples the service while the last approved rule stays active.
+- Samples omit body contents and retain only bounded scalar values for `http.status_code`, `http.response.status_code`, `client.address`, `enduser.id`, `user.id`, `host.name`, `event.type`, `event.outcome` and `service.name`. Attribute values, including user IDs and IPs, may be personal data. Apply upstream redaction where required. CEL evaluates the same projection. Batch output permits `status_code`, `severity_number`, `timestamp`, `source_ip`, `user_id`, `host`, `event_type` and `outcome`.
+- Completed samples and batches are written to a SQLite outbox before delivery to `/v1/edge/samples` and `/v1/edge/batches`. Retries retain the same ID and exact bytes until a 202 receipt or permanent validation rejection. A 401 or 403 stops the daemon for operator intervention. Correct access, then restart with the same volume. Monitor logs for retry, overload and rejection errors. HTTP acceptance of OTLP does not guarantee persistence. In-memory items can be lost before flush, and new submissions are dropped if the outbox reaches 1,024 items or 64 MiB of payload. Maximum submission size is 1,900,000 bytes and 1,000 events.
+- Use the control plane to inspect receipt processing and verdicts. A receipt only confirms durable acceptance. The gateway does not hold workflow credentials or perform response actions.
+
+## Standalone Mission Squad mode
 
 The gateway helps a security team decide which application events deserve a closer look. It runs alongside your OpenTelemetry Collector, the service that gathers log messages and traces of individual requests. The Collector continues sending those records to your usual monitoring tools and sends a second copy to the gateway. Applications keep serving requests while the gateway reviews that copy in the background.
 
