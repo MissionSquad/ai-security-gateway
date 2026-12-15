@@ -162,12 +162,19 @@ func TestProtocolReplayAndScope(t *testing.T) {
 	if strings.Contains(batch, "sensitive") || !strings.Contains(batch, "192.0.2.2") || strings.Contains(batch, "message") {
 		t.Fatal(batch)
 	}
+	c.Evaluated("auth", true)
+	c.Evaluated("auth", false)
+	replies <- `{}`
+	if err := c.heartbeat(ctx); err == nil {
+		t.Fatal("accepted invalid heartbeat")
+	}
+	<-requests
 	replies <- `{"success":true,"gatewayId":"A","commands":[{"id":"cmd1","type":"relearn","serviceName":"auth"}]}`
 	if err := c.heartbeat(ctx); err != nil {
 		t.Fatal(err)
 	}
 	ack := string(<-requests)
-	if !strings.Contains(ack, `"auth":4`) || !strings.Contains(ack, `"batchesDispatchedLastHour":1`) {
+	if !strings.Contains(ack, `"auth":{"evaluated":2,"dropped":1}`) || !strings.Contains(ack, `"auth":4`) || !strings.Contains(ack, `"batchesDispatchedLastHour":1`) {
 		t.Fatal(ack)
 	}
 	c.Observe(event, true)
@@ -179,7 +186,7 @@ func TestProtocolReplayAndScope(t *testing.T) {
 	if err := c.heartbeat(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(<-requests), "cmd1") {
+	if sent := string(<-requests); !strings.Contains(sent, "cmd1") || !strings.Contains(sent, `"serviceCounters":{}`) {
 		t.Fatal("missing command acknowledgement")
 	}
 	cfg.GatewayToken = "ksg_" + strings.Repeat("b", 64)

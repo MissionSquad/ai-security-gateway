@@ -126,8 +126,8 @@ func serve(ctx context.Context, cfg config.Config, db *sql.DB, engine *filter.En
 				continue
 			}
 			if edge != nil {
+				edge.Evaluated(event.ServiceName, fields == nil)
 				if fields == nil {
-					edge.Dropped.Add(1)
 					continue
 				}
 				fields = paired.Project(fields)

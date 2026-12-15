@@ -26,7 +26,13 @@ import (
 var Version = "0.1.0"
 var denied = errors.New("gateway credential rejected")
 
+type serviceCounter struct {
+	Evaluated uint64 `json:"evaluated"`
+	Dropped   uint64 `json:"dropped"`
+}
 type Client struct {
+	counterMu           sync.Mutex
+	counters            map[string]serviceCounter
 	db                  *sql.DB
 	engine              *filter.Engine
 	http                *http.Client
@@ -162,6 +168,26 @@ func (c *Client) post(ctx context.Context, path string, data []byte, want int, d
 	return status, nil
 }
 
+// Evaluated counts actual CEL outcomes, never ingestion losses or evaluation errors.
+func (c *Client) Evaluated(service string, dropped bool) {
+	if dropped {
+		c.Dropped.Add(1)
+	}
+	c.counterMu.Lock()
+	defer c.counterMu.Unlock()
+	if c.counters == nil {
+		c.counters = make(map[string]serviceCounter)
+	}
+	value, ok := c.counters[service]
+	if !ok && len(c.counters) >= 256 {
+		return
+	}
+	value.Evaluated++
+	if dropped {
+		value.Dropped++
+	}
+	c.counters[service] = value
+}
 func (c *Client) heartbeat(ctx context.Context) error {
 	versions := map[string]int64{}
 	rows, err := c.db.QueryContext(ctx, "SELECT service_name,version FROM service_configs WHERE status='ACTIVE'")
@@ -203,7 +229,14 @@ func (c *Client) heartbeat(ctx context.Context) error {
 	now := time.Now()
 	m, d := c.metrics.Snapshot(), c.Dropped.Load()
 	window := max(1, now.Sub(c.last).Seconds())
+	c.counterMu.Lock()
+	windowCounters := make(map[string]serviceCounter, len(c.counters))
+	for k, v := range c.counters {
+		windowCounters[k] = v
+	}
+	c.counterMu.Unlock()
 	body := map[string]any{
+		"serviceCounters": windowCounters,
 		"protocolVersion": 1, "version": Version,
 		"configVersions": versions, "acknowledgedCommands": acks, "applyErrors": c.applyErrors,
 		"rawEventsPerSec":           float64(m.RawEvents-c.raw) / window,
@@ -238,6 +271,18 @@ func (c *Client) heartbeat(ctx context.Context) error {
 		c.gateway = reply.GatewayID
 	}
 	c.raw, c.drops, c.last = m.RawEvents, d, now
+	c.counterMu.Lock()
+	for name, delta := range windowCounters {
+		v := c.counters[name]
+		v.Evaluated -= delta.Evaluated
+		v.Dropped -= delta.Dropped
+		if v.Evaluated == 0 {
+			delete(c.counters, name)
+		} else {
+			c.counters[name] = v
+		}
+	}
+	c.counterMu.Unlock()
 	for _, id := range acks {
 		if _, err = c.db.ExecContext(ctx, "DELETE FROM edge_commands WHERE id=?", id); err != nil {
 			return err
