@@ -1,8 +1,10 @@
 # Keensoc Edge Gateway
 
-The Keensoc edge daemon builds as `keensocd`. Update scripts that invoke `bin/ai-security-gateway` directly to use `bin/keensocd`. The Compose service is still named `ai-security-gateway`.
+The [Keensoc repository](https://github.com/MissionSquad/keensoc) builds the `keensocd` edge daemon. The Compose service is `keensoc`. The Collector forwards its copy of logs and traces to `http://keensoc:4318`.
 
 ## Pair with the Keensoc control plane
+
+For a container deployment add [the paired service](deploy/compose.paired.yaml) to your Collector project. Set `KEENSOC_EDGE_TAG` to a published GHCR version or commit tag, `KEENSOC_API_URL` to the control plane origin and `KEENSOC_GATEWAY_TOKEN` to the one-time value from enrollment. The service pulls `ghcr.io/missionsquad/keensoc` and accepts OTLP at `http://keensoc:4318` on the private network.
 
 Use this mode with a Keensoc API that implements the v1 edge endpoints and an authorized workspace with the required model and execution settings. Register the gateway in that workspace and store its one-time bearer token in your secret manager. Supply the token as `KEENSOC_GATEWAY_TOKEN` and run:
 
@@ -43,7 +45,7 @@ flowchart LR
         collector -->|Logs, traces and metrics| es[("Elasticsearch")]
         es --> kibana["Kibana"]
         es --> grafana["Grafana"]
-        collector -->|Copy of logs and traces| gateway["AI Security Gateway"]
+        collector -->|Copy of logs and traces| gateway["Keensoc Edge Gateway"]
         gateway -->|Live rules and run state| db[("SQLite volume")]
         ingress["Your HTTPS proxy or tunnel"] -->|Signed callbacks on port 8443| gateway
     end
@@ -61,7 +63,7 @@ flowchart LR
         apps["Applications"] -->|OTLP| collector["OpenTelemetry Collector"]
         collector -->|Logs, traces and metrics| es[("Elasticsearch")]
         es --> views["Kibana and Grafana"]
-        collector -->|Copy of logs and traces| gw["AI Security Gateway"]
+        collector -->|Copy of logs and traces| gw["Keensoc Edge Gateway"]
         gw -->|Rules and run state| db[("SQLite volume")]
         proxy["Gateway HTTPS reverse proxy"] -->|HTTP to port 8443| gw
     end
@@ -88,13 +90,13 @@ docker compose up -d
 The example follows the monitoring reference’s OTLP pipeline. Elasticsearch stores all three signals, Kibana and Grafana read from Elasticsearch, and the Collector also sends logs and traces to the gateway. A one-shot sender submits a failed sign-in from `example-auth`. Its successful exit is expected. The gateway starts in local preview mode and logs the first log and trace it sees for each service. Preview requires no account and sends no telemetry to Mission Squad.
 
 ```sh
-docker compose logs sample ai-security-gateway
+docker compose logs sample keensoc
 curl -s 'http://localhost:9200/logs-observability-default/_count'
 ```
 
 After the Collector flushes the sample, the count should be at least one. Open Grafana’s Explore view and query **Elasticsearch Logs**, or create a Kibana data view for `logs-observability-default` with `@timestamp` as the time field. The example binds its published ports to loopback for local use. [Grafana](http://localhost:3000) · [Kibana](http://localhost:5601)
 
-To try your own application on the host, point its OTLP HTTP exporter at `http://localhost:4318` or its gRPC exporter at `localhost:4317`. Applications on the Compose network can use the hostname `otel-gateway`. To integrate an existing Collector, copy the `otlphttp/security` exporter and add it alongside your existing exporters in the logs and traces pipelines. [Example Collector configuration](deploy/example/collector.yaml)
+To try your own application on the host, point its OTLP HTTP exporter at `http://localhost:4318` or its gRPC exporter at `localhost:4317`. Applications on the Compose network can use the hostname `otel-gateway`. To integrate an existing Collector, copy the `otlphttp/keensoc` exporter and add it alongside your existing exporters in the logs and traces pipelines. [Example Collector configuration](deploy/example/collector.yaml)
 
 ### Enable live learning and triage
 
@@ -105,7 +107,7 @@ To try your own application on the host, point its OTLP HTTP exporter at `http:/
 ```sh
 docker compose -f compose.yaml -f compose.live.yaml up -d
 docker compose run --rm sample
-docker compose logs -f ai-security-gateway
+docker compose logs -f keensoc
 ```
 
 Use `docker compose down` to stop the example. Named volumes keep the monitoring data and live gateway state for the next run. The Cloudflare poller and device-specific syslog inputs in the monitoring reference require site credentials or hardware and are outside this OTLP example.
@@ -164,11 +166,17 @@ The gateway persists active configurations, learning run secrets and processed c
 
 Run `make test` for the race-enabled package and HTTP integration tests, `make vet` for static analysis and `make build` for a CGO-disabled binary. The Go race detector requires CGO for testing. The integration suite uses a local Mission Squad HTTP stand-in and a real SQLite database.
 
-The included GitHub Actions workflow checks pushes and pull requests and publishes Linux amd64 and arm64 images to GHCR on pushes to main and version tags.
+The included GitHub Actions workflow checks pushes and pull requests and publishes Linux amd64 and arm64 images to `ghcr.io/missionsquad/keensoc` on pushes to main and version tags. After the first successful main publication, use the following command for a smoke test.
+
+```sh
+docker pull ghcr.io/missionsquad/keensoc:main
+```
+
+For deployment, pin a verified release tag or digest. The control plane uses a separate image, `ghcr.io/missionsquad/keensoc-api`.
 
 ## License
 
-The AI Security Gateway is source-available. You may inspect, modify and run it for your own operations, including in a commercial business. Keep Mission Squad’s attribution and identify your changes. Reselling the gateway, bundling it in a product for others, or operating it as a hosted or managed service for customers requires a separate written agreement with Mission Squad. The Mission Squad platform has its own licensing terms. [Full gateway license](LICENSE)
+The Keensoc edge gateway is source-available. You may inspect, modify and run it for your own operations, including in a commercial business. Keep Mission Squad’s attribution and identify your changes. Reselling the gateway, bundling it in a product for others, or operating it as a hosted or managed service for customers requires a separate written agreement with Mission Squad. The Mission Squad platform has its own licensing terms. [Full gateway license](LICENSE)
 
 ## Local processing measurements
 

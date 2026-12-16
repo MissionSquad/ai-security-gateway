@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/otlp"
 )
 
 // runPreview deliberately bypasses production configuration and dependencies.

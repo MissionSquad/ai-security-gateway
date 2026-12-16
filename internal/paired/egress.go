@@ -1,7 +1,7 @@
 package paired
 
 import (
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/otlp"
 	"strings"
 	"unicode"
 )

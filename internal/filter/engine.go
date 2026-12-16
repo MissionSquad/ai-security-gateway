@@ -18,7 +18,7 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/common/types/traits"
 	"cel.dev/cel-go/parser"
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/otlp"
 	"gopkg.in/yaml.v3"
 )
 

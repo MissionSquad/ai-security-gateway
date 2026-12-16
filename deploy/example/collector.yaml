@@ -21,8 +21,8 @@ exporters:
     metrics_index: metrics-observability-default
     mapping:
       mode: ecs
-  otlphttp/security:
-    endpoint: http://ai-security-gateway:4318
+  otlphttp/keensoc:
+    endpoint: http://keensoc:4318
     encoding: json
     compression: gzip
 
@@ -31,11 +31,11 @@ service:
     logs:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [elasticsearch, otlphttp/security]
+      exporters: [elasticsearch, otlphttp/keensoc]
     traces:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [elasticsearch, otlphttp/security]
+      exporters: [elasticsearch, otlphttp/keensoc]
     metrics:
       receivers: [otlp]
       processors: [memory_limiter, batch]

@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/MissionSquad/ai-security-gateway/internal/batcher"
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/batcher"
+	"github.com/MissionSquad/keensoc/internal/otlp"
 	"log/slog"
 	"time"
 )

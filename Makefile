@@ -10,4 +10,4 @@ build:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/keensocd ./cmd/gateway
 
 docker-build:
-	docker build -t ai-security-gateway:local .
+	docker build -t keensoc:local .

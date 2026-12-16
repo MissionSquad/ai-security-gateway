@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MissionSquad/ai-security-gateway/internal/batcher"
-	"github.com/MissionSquad/ai-security-gateway/internal/config"
-	"github.com/MissionSquad/ai-security-gateway/internal/filter"
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
-	"github.com/MissionSquad/ai-security-gateway/internal/store"
+	"github.com/MissionSquad/keensoc/internal/batcher"
+	"github.com/MissionSquad/keensoc/internal/config"
+	"github.com/MissionSquad/keensoc/internal/filter"
+	"github.com/MissionSquad/keensoc/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/store"
 )
 
 const yaml = `version: "1.0"

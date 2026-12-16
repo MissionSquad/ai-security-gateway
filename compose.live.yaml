@@ -1,5 +1,5 @@
 services:
-  ai-security-gateway:
+  keensoc:
     command: []
     extra_hosts:
       - host.docker.internal:host-gateway

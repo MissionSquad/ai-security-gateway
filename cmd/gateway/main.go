@@ -16,15 +16,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MissionSquad/ai-security-gateway/internal/batcher"
-	"github.com/MissionSquad/ai-security-gateway/internal/callbacks"
-	"github.com/MissionSquad/ai-security-gateway/internal/config"
-	"github.com/MissionSquad/ai-security-gateway/internal/filter"
-	"github.com/MissionSquad/ai-security-gateway/internal/missionsquad"
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
-	"github.com/MissionSquad/ai-security-gateway/internal/paired"
-	"github.com/MissionSquad/ai-security-gateway/internal/sampler"
-	"github.com/MissionSquad/ai-security-gateway/internal/store"
+	"github.com/MissionSquad/keensoc/internal/batcher"
+	"github.com/MissionSquad/keensoc/internal/callbacks"
+	"github.com/MissionSquad/keensoc/internal/config"
+	"github.com/MissionSquad/keensoc/internal/filter"
+	"github.com/MissionSquad/keensoc/internal/missionsquad"
+	"github.com/MissionSquad/keensoc/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/paired"
+	"github.com/MissionSquad/keensoc/internal/sampler"
+	"github.com/MissionSquad/keensoc/internal/store"
 )
 
 func loadRules(db *sql.DB, engine *filter.Engine) error {

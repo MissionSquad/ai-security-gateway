@@ -9,7 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/MissionSquad/ai-security-gateway/internal/config"
+	"github.com/MissionSquad/keensoc/internal/config"
 	"io"
 	"net/http"
 	"net/url"

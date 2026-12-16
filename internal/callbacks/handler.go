@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MissionSquad/ai-security-gateway/internal/filter"
+	"github.com/MissionSquad/keensoc/internal/filter"
 )
 
 const maxBody = 5 << 20

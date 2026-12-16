@@ -1,7 +1,7 @@
 package filter
 
 import (
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/otlp"
 	"testing"
 	"time"
 )

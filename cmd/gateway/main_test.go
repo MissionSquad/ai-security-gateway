@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MissionSquad/ai-security-gateway/internal/config"
-	"github.com/MissionSquad/ai-security-gateway/internal/filter"
-	"github.com/MissionSquad/ai-security-gateway/internal/store"
+	"github.com/MissionSquad/keensoc/internal/config"
+	"github.com/MissionSquad/keensoc/internal/filter"
+	"github.com/MissionSquad/keensoc/internal/store"
 )
 
 func TestLearningThroughTriageAndRestart(t *testing.T) {
