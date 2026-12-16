@@ -16,8 +16,8 @@ processors:
 
 exporters:
   debug: {}
-  otlphttp/ai_security:
-    endpoint: http://ai-security-gateway:4318
+  otlphttp/keensoc:
+    endpoint: http://keensoc:4318
     encoding: json
     compression: gzip
     retry_on_failure:
@@ -29,8 +29,8 @@ service:
     logs:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [debug, otlphttp/ai_security]
+      exporters: [debug, otlphttp/keensoc]
     traces:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [debug, otlphttp/ai_security]
+      exporters: [debug, otlphttp/keensoc]

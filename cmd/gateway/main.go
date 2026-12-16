@@ -16,14 +16,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MissionSquad/ai-security-gateway/internal/batcher"
-	"github.com/MissionSquad/ai-security-gateway/internal/callbacks"
-	"github.com/MissionSquad/ai-security-gateway/internal/config"
-	"github.com/MissionSquad/ai-security-gateway/internal/filter"
-	"github.com/MissionSquad/ai-security-gateway/internal/missionsquad"
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
-	"github.com/MissionSquad/ai-security-gateway/internal/sampler"
-	"github.com/MissionSquad/ai-security-gateway/internal/store"
+	"github.com/MissionSquad/keensoc/internal/batcher"
+	"github.com/MissionSquad/keensoc/internal/callbacks"
+	"github.com/MissionSquad/keensoc/internal/config"
+	"github.com/MissionSquad/keensoc/internal/filter"
+	"github.com/MissionSquad/keensoc/internal/missionsquad"
+	"github.com/MissionSquad/keensoc/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/paired"
+	"github.com/MissionSquad/keensoc/internal/sampler"
+	"github.com/MissionSquad/keensoc/internal/store"
 )
 
 func loadRules(db *sql.DB, engine *filter.Engine) error {
@@ -75,6 +76,9 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer internal.Close()
+	if cfg.EdgeURL != "" {
+		return serve(ctx, cfg, db, engine, internal, nil)
+	}
 	external, err := net.Listen("tcp", cfg.CallbackAddr)
 	if err != nil {
 		return err
@@ -86,23 +90,50 @@ func run(ctx context.Context) error {
 
 func serve(ctx context.Context, cfg config.Config, db *sql.DB, engine *filter.Engine, internal, external net.Listener) error {
 	var err error
-	client := missionsquad.New(cfg, db)
-	samples := sampler.New(db, client.StartLearningWorkflow, cfg.SampleMaxEvents, cfg.SampleWindow)
-	batches := batcher.New(client.TriggerTriageWebhook)
+	metrics := &otlp.Metrics{}
+	edge, err := paired.Open(ctx, cfg, db, engine, metrics)
+	if err != nil {
+		return err
+	}
+	var samples *sampler.Sampler
+	var batches *batcher.Batcher
+	if edge != nil {
+		batches = batcher.New(edge.Batch)
+	} else {
+		client := missionsquad.New(cfg, db)
+		samples = sampler.New(db, client.StartLearningWorkflow, cfg.SampleMaxEvents, cfg.SampleWindow)
+		batches = batcher.New(client.TriggerTriageWebhook)
+	}
 	events := make(chan otlp.Event, 1024)
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
 		for event := range events {
 			rule := engine.Lookup(event.ServiceName)
+			if edge != nil {
+				event = paired.Sanitize(event)
+				edge.Observe(event, rule != nil)
+			}
 			if rule == nil {
-				samples.Add(event)
+				if samples != nil {
+					samples.Add(event)
+				}
 				continue
 			}
 			fields, err := rule.Evaluate(event)
 			if err != nil {
 				slog.Warn("event evaluation failed", "service", event.ServiceName, "error", err)
 				continue
+			}
+			if edge != nil {
+				edge.Evaluated(event.ServiceName, fields == nil)
+				if fields == nil {
+					continue
+				}
+				fields = paired.Project(fields)
+				if len(fields) == 0 {
+					continue
+				}
 			}
 			if fields != nil {
 				batches.Add(event.ServiceName, fields, rule.BatchSize, rule.Window)
@@ -111,8 +142,9 @@ func serve(ctx context.Context, cfg config.Config, db *sql.DB, engine *filter.En
 	}()
 	var gate sync.RWMutex
 	var dropped atomic.Uint64
+
 	closed := false
-	ingest := server(otlp.NewReceiver(func(event otlp.Event) bool {
+	ingest := server(otlp.NewReceiverWithMetrics(func(event otlp.Event) bool {
 		gate.RLock()
 		defer gate.RUnlock()
 		if closed {
@@ -128,12 +160,23 @@ func serve(ctx context.Context, cfg config.Config, db *sql.DB, engine *filter.En
 			}
 			return false
 		}
-	}))
-	callback := server(callbacks.New(db, engine, cfg.TriageCallbackSecret))
-	serveErr := make(chan error, 2)
+	}, metrics))
+	var callback *http.Server
+	serveErr := make(chan error, 3)
 	go func() { serveErr <- ingest.Serve(internal) }()
-	go func() { serveErr <- callback.Serve(external) }()
-	slog.Info("gateway listening", "otlp", internal.Addr().String(), "callbacks", external.Addr().String())
+	if edge == nil {
+		callback = server(callbacks.New(db, engine, cfg.TriageCallbackSecret))
+		go func() { serveErr <- callback.Serve(external) }()
+		slog.Info("gateway listening", "otlp", internal.Addr().String(), "callbacks", external.Addr().String())
+	} else {
+		workers, stop := context.WithCancel(ctx)
+		var group sync.WaitGroup
+		for _, start := range []func(context.Context) error{edge.Run, edge.Send} {
+			group.Go(func() { serveErr <- start(workers) })
+		}
+		defer func() { stop(); group.Wait() }()
+		slog.Info("paired gateway listening", "otlp", internal.Addr().String())
+	}
 	select {
 	case <-ctx.Done():
 	case err = <-serveErr:
@@ -149,8 +192,16 @@ func serve(ctx context.Context, cfg config.Config, db *sql.DB, engine *filter.En
 	close(events)
 	gate.Unlock()
 	<-drained
-	samples.Close()
+	slog.Info("ingest totals", "metrics", metrics.Snapshot())
+	if edge != nil {
+		edge.Close()
+	} else {
+		samples.Close()
+	}
 	batchErr := batches.FlushAll(shutdown)
+	if callback == nil {
+		return errors.Join(err, ingestErr, batchErr)
+	}
 	callbackErr := callback.Shutdown(shutdown)
 	if callbackErr != nil {
 		callback.Close()

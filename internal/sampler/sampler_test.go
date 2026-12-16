@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/otlp"
 	_ "modernc.org/sqlite"
 	"strings"
 	"testing"
@@ -141,5 +141,39 @@ func TestStaleTimerCannotFlushNewSample(t *testing.T) {
 	defer s.mu.Unlock()
 	if len(b.events) != 1 || b.busy {
 		t.Fatal("new sample consumed")
+	}
+}
+
+// Exercise a stale timer racing size dispatch and inspect the serialized egress,
+// including credentials nested in resource attributes rather than only log fields.
+func TestSizeTimerRaceRedactsSerializedResources(t *testing.T) {
+	payloads := make(chan string, 4)
+	s := New(nil, func(_ context.Context, _, p string) error { payloads <- p; return nil }, 2, time.Hour)
+	defer s.Close()
+	event := otlp.Event{ServiceName: "svc", Attributes: map[string]any{"nested": []any{map[string]any{"password": "ATTR_MARKER"}}}, ResourceAttrs: map[string]any{"nested": map[string]any{"token": "RESOURCE_MARKER"}}, Body: `{"nested":{"api_key":"BODY_MARKER"}}`}
+	s.Add(event)
+	s.mu.Lock()
+	bucket := s.services["svc"]
+	generation := bucket.generation
+	s.mu.Unlock()
+	done := make(chan struct{})
+	go func() { s.flush("svc", bucket, generation); close(done) }()
+	s.Add(event)
+	<-done
+	select {
+	case p := <-payloads:
+		for _, marker := range []string{"ATTR_MARKER", "RESOURCE_MARKER", "BODY_MARKER"} {
+			if strings.Contains(p, marker) {
+				t.Fatalf("credential escaped: %s", marker)
+			}
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing learning dispatch")
+	}
+	s.Close()
+	select {
+	case <-payloads:
+		t.Fatal("duplicate learning generation")
+	default:
 	}
 }

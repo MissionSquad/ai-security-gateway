@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/otlp"
 )
 
 type bucket struct {
@@ -217,4 +217,34 @@ func redact(v any) any {
 	default:
 		return v
 	}
+}
+
+// Reset begins a fresh generation after a control-plane relearn command.
+func (s *Sampler) Reset(service string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if b := s.services[service]; b != nil {
+		b.generation++
+		if b.timer != nil {
+			b.timer.Stop()
+		}
+		delete(s.services, service)
+	}
+}
+
+// Drain persists partial samples during graceful paired shutdown, before
+// cancelling the local persistence context. No remote call is made here.
+func (s *Sampler) Drain() {
+	s.mu.Lock()
+	if !s.closed {
+		s.closed = true
+		for name, b := range s.services {
+			if !b.busy && !b.done {
+				s.launch(name, b)
+			}
+		}
+	}
+	s.mu.Unlock()
+	s.wg.Wait()
+	s.cancel()
 }

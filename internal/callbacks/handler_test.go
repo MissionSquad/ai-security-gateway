@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MissionSquad/ai-security-gateway/internal/filter"
-	"github.com/MissionSquad/ai-security-gateway/internal/store"
+	"github.com/MissionSquad/keensoc/internal/filter"
+	"github.com/MissionSquad/keensoc/internal/store"
 )
 
 func fixture(t *testing.T) (http.Handler, *sql.DB, *filter.Engine) {

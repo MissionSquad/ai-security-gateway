@@ -18,7 +18,7 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/common/types/traits"
 	"cel.dev/cel-go/parser"
-	"github.com/MissionSquad/ai-security-gateway/internal/otlp"
+	"github.com/MissionSquad/keensoc/internal/otlp"
 	"gopkg.in/yaml.v3"
 )
 
@@ -224,4 +224,14 @@ func jsonValue(v ref.Val) (any, error) {
 		return nil, err
 	}
 	return value, nil
+}
+
+// HasField checks whether a rule can emit at least one permitted output.
+func (r *CompiledServiceRule) HasField(allowed func(string) bool) bool {
+	for name := range r.fields {
+		if allowed(name) {
+			return true
+		}
+	}
+	return false
 }

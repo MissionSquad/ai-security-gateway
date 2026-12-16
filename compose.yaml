@@ -1,4 +1,4 @@
-name: ai-security-example
+name: keensoc-example
 services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:9.3.1
@@ -57,7 +57,9 @@ services:
     environment:
       AUTH_TOKEN: ${RENDERER_TOKEN:-local-example-renderer}
 
-  ai-security-gateway:
+  keensoc:
+    image: keensoc:local
+    pull_policy: build
     build: .
     command: ["-preview"]
     volumes:
@@ -74,7 +76,7 @@ services:
     depends_on:
       elasticsearch:
         condition: service_healthy
-      ai-security-gateway:
+      keensoc:
         condition: service_started
 
   sample:

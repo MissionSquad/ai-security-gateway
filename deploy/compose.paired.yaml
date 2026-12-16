@@ -1,0 +1,16 @@
+# Merge this service into the Collector project so both use the same private network.
+services:
+  keensoc:
+    image: ghcr.io/missionsquad/keensoc:${KEENSOC_EDGE_TAG:?Set a published Keensoc version or commit tag}
+    restart: unless-stopped
+    environment:
+      KEENSOC_API_URL: ${KEENSOC_API_URL:?Use the HTTPS origin for this workspace}
+      KEENSOC_GATEWAY_TOKEN: ${KEENSOC_GATEWAY_TOKEN:?Pair a gateway in the selected workspace first}
+      DB_PATH: /data/paired.db
+      OTLP_LISTEN_ADDR: ":4318"
+    expose:
+      - "4318"
+    volumes:
+      - paired-edge:/data
+volumes:
+  paired-edge:

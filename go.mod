@@ -1,4 +1,4 @@
-module github.com/MissionSquad/ai-security-gateway
+module github.com/MissionSquad/keensoc
 
 go 1.27.5
 
