@@ -32,6 +32,7 @@ func (c *Client) relearn(ctx context.Context, id, service string) error {
 	if err = tx.Commit(); err != nil {
 		return err
 	}
+	slog.Info("relearning requested", "service", service)
 	c.learning.Store(service, "requested")
 	c.samples.Reset(service)
 	return nil
@@ -113,6 +114,7 @@ func (c *Client) enqueue(ctx context.Context, kind, service string, body map[str
 	}
 	if kind == "samples" {
 		c.learning.Store(service, "pending")
+		slog.Info("learning sample queued", "service", service, "id", body["id"], "bytes", len(payload))
 	}
 	select {
 	case c.wake <- struct{}{}:
@@ -144,7 +146,7 @@ func (c *Client) deliver(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		slog.Warn("edge retry scheduled", "id", id, "status", status)
+		slog.Warn("edge retry scheduled", "kind", kind, "service", service, "id", id, "status", status, "attempt", attempts+1)
 		_, err = c.db.ExecContext(ctx, "UPDATE edge_outbox SET attempts=attempts+1,retry_at=? WHERE id=?", time.Now().Unix()+(1<<min(attempts, 8)), id)
 		return err
 	}
@@ -158,7 +160,7 @@ func (c *Client) deliver(ctx context.Context) error {
 	}
 	minute := time.Now().Unix() / 60
 	if rejected {
-		slog.Error("edge submission rejected", "id", id, "status", status)
+		slog.Error("edge submission rejected", "kind", kind, "service", service, "id", id, "status", status)
 		if kind == "samples" {
 			if _, err = tx.Exec("DELETE FROM edge_learning WHERE service=?", service); err != nil {
 				return err
@@ -174,6 +176,9 @@ func (c *Client) deliver(ctx context.Context) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return err
+	}
+	if !rejected {
+		slog.Info("edge submission accepted", "kind", kind, "service", service, "id", id, "receipt", receipt.ReceiptID, "status", status)
 	}
 	if rejected && kind == "samples" {
 		c.learning.Delete(service)

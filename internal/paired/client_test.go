@@ -1,12 +1,14 @@
 package paired
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -33,6 +35,10 @@ extraction:
 `
 
 func TestProtocolReplayAndScope(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
 	ctx := context.Background()
 	token := "ksg_" + strings.Repeat("a", 64)
 	requests := make(chan []byte, 30)
@@ -75,13 +81,22 @@ func TestProtocolReplayAndScope(t *testing.T) {
 	connect := func() (*Client, error) { return open(ctx, cfg, db, engine, &otlp.Metrics{}, server.Client().Transport) }
 	const first = `{"success":true,"gatewayId":"A","updatedConfigs":[],"commands":[]}`
 	const receipt = `{"success":true,"receiptId":"r","status":"queued"}`
-	replies <- first
+	failure := `{"success":true,"gatewayId":"A","lastFailure":{"receiptId":"failed123","kind":"samples","service":"auth","code":"OUTPUT_LIMIT","at":1}}`
+	replies <- failure
 	c, err := connect()
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-requests
 	event := otlp.Event{ServiceName: "auth", SignalType: "log", SeverityNumber: 17, Body: "sensitive", Attributes: map[string]any{"token": "sensitive", "client.address": "192.0.2.2", "user.id": map[string]any{"info": "sensitive"}}, ResourceAttrs: map[string]any{"authorization": "sensitive"}}
+	replies <- failure
+	if err := c.heartbeat(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-requests
+	if strings.Count(logs.String(), "edge workflow failed") != 1 || !strings.Contains(logs.String(), "OUTPUT_LIMIT") {
+		t.Fatal("missing or duplicate failure log")
+	}
 	c.Observe(event, false)
 	c.Close()
 	replies <- "retry"
@@ -195,6 +210,16 @@ func TestProtocolReplayAndScope(t *testing.T) {
 	}
 	if sent := string(<-requests); !strings.Contains(sent, "cmd1") || !strings.Contains(sent, `"serviceCounters":{}`) {
 		t.Fatal("missing command acknowledgement")
+	}
+	for _, label := range []string{"edge heartbeat", "learning sample queued", "edge submission accepted", "candidate validated", "candidate rejected", "approved rule applied", "relearning requested"} {
+		if !strings.Contains(logs.String(), label) {
+			t.Errorf("missing log %s", label)
+		}
+	}
+	for _, sensitive := range []string{token, "secret_operand", "sensitive", "192.0.2.2", "severity_number >= 17"} {
+		if strings.Contains(logs.String(), sensitive) {
+			t.Fatal("sensitive data exposed in operational logs")
+		}
 	}
 	cfg.GatewayToken = "ksg_" + strings.Repeat("b", 64)
 	replies <- `{"success":true,"gatewayId":"B"}`

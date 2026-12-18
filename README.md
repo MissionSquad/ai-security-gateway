@@ -194,3 +194,12 @@ Full KS-E08 incident-corpus/exporter acceptance remains pending; no production
 throughput or loss claim follows from this microbenchmark. KS-E02 free-text
 redaction policy also remains pending; structured nested credential redaction is
 covered without enabling paired mode or issuing gateway credentials.
+
+## Follow paired gateway activity
+
+Run `docker compose logs --follow --tail 100 keensoc` or open the Keensoc container logs in Portainer.
+
+- Each successful heartbeat reports the gateway ID, raw events and CEL drops in the last window, cumulative queue losses, active service count and batches dispatched over the last hour.
+- Learning logs show a sample queued, a submission accepted, candidate validation, approval applied and relearning. The receipt on acceptance is the same ID logged by the API. HTTP 202 confirms intake only.
+- With a compatible API, the next heartbeat can also report the most recent failed workflow, including its receipt, service, failure code and failure timestamp. The daemon suppresses repeats of the same failure during a process lifetime. Several failures between heartbeats can leave only the latest visible here. Use API container logs for each execution and failing agent.
+- These entries include service identifiers. They omit telemetry bodies, extracted values, YAML and credentials. Keep container log access restricted to operators.

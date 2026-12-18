@@ -23,7 +23,7 @@ import (
 	"github.com/MissionSquad/keensoc/internal/sampler"
 )
 
-var Version = "0.1.0"
+var Version = "0.1.1"
 var denied = errors.New("gateway credential rejected")
 
 type serviceCounter struct {
@@ -31,6 +31,7 @@ type serviceCounter struct {
 	Dropped   uint64 `json:"dropped"`
 }
 type Client struct {
+	lastFailure         string
 	pendingCounters     map[string]serviceCounter
 	counterWindowID     string
 	counterMu           sync.Mutex
@@ -64,6 +65,11 @@ type validation struct {
 	Error       string `json:"error,omitempty"`
 }
 type response struct {
+	LastFailure *struct {
+		ReceiptID, Service, Kind, Code string
+		At                             int64
+	}
+
 	CandidateConfigs []revision
 	Success          bool
 	GatewayID        string
@@ -276,6 +282,15 @@ func (c *Client) heartbeat(ctx context.Context) error {
 	if c.gateway == "" {
 		c.gateway = reply.GatewayID
 	}
+	// Only report confirmed heartbeats. Log operational metadata, never events,
+	// bearer tokens, candidate YAML, provider responses or request headers.
+	slog.Info("edge heartbeat", "gateway", c.gateway, "events", m.RawEvents-c.raw,
+		"cel_dropped", d-c.drops, "queue_lost", m.QueueLost, "active_services", len(versions),
+		"batches_last_hour", batches, "window_seconds", int(window))
+	if f := reply.LastFailure; f != nil && validName(f.ReceiptID) && f.ReceiptID != c.lastFailure {
+		slog.Warn("edge workflow failed", "receipt", f.ReceiptID, "kind", f.Kind, "service", f.Service, "code", f.Code, "failed_at_ms", f.At)
+		c.lastFailure = f.ReceiptID
+	}
 	c.raw, c.drops, c.last = m.RawEvents, d, now
 	c.pendingCounters = nil
 	for _, id := range acks {
@@ -298,6 +313,9 @@ func (c *Client) heartbeat(ctx context.Context) error {
 		result := validation{ServiceName: r.ServiceName, Revision: r.Revision, Digest: r.Digest, Valid: err == nil}
 		if err != nil {
 			result.Error = "INVALID_CEL_OR_SCHEMA"
+			slog.Warn("candidate rejected", "service", r.ServiceName, "revision", r.Revision, "code", result.Error)
+		} else {
+			slog.Info("candidate validated", "service", r.ServiceName, "revision", r.Revision)
 		}
 		c.validations = append(c.validations, result)
 	}
@@ -364,6 +382,7 @@ func (c *Client) apply(ctx context.Context, r revision) error {
 		return err
 	}
 	c.engine.Install(rule)
+	slog.Info("approved rule applied", "service", r.ServiceName, "revision", r.Revision)
 	c.learning.Delete(r.ServiceName)
 	c.samples.Reset(r.ServiceName)
 	return nil
