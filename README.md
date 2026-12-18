@@ -166,10 +166,10 @@ The gateway persists active configurations, learning run secrets and processed c
 
 Run `make test` for the race-enabled package and HTTP integration tests, `make vet` for static analysis and `make build` for a CGO-disabled binary. The Go race detector requires CGO for testing. The integration suite uses a local Mission Squad HTTP stand-in and a real SQLite database.
 
-The included GitHub Actions workflow checks pushes and pull requests and publishes Linux amd64 and arm64 images to `ghcr.io/missionsquad/keensoc` on pushes to main and version tags. Each main build publishes the version reported by `make version` alongside `main` and the commit tag. Set `KEENSOC_EDGE_TAG=0.1.1` in the paired Compose environment for this release.
+The included GitHub Actions workflow checks pushes and pull requests and publishes Linux amd64 and arm64 images to `ghcr.io/missionsquad/keensoc` on pushes to main and version tags. Each main build publishes the version reported by `make version` alongside `main` and the commit tag. Set `KEENSOC_EDGE_TAG=0.1.2` in the paired Compose environment for this release.
 
 ```sh
-docker pull ghcr.io/missionsquad/keensoc:0.1.1
+docker pull ghcr.io/missionsquad/keensoc:0.1.2
 ```
 
 Before releasing changed gateway code, update `Version` in `internal/paired/client.go`. A Git tag such as `v0.1.1` must match that value. Rebuilding the same version can replace its Docker tag. Pin a digest for an immutable deployment. The control plane uses a separate image, `ghcr.io/missionsquad/keensoc-api`.
@@ -203,3 +203,11 @@ Run `docker compose logs --follow --tail 100 keensoc` or open the Keensoc contai
 - Learning logs show a sample queued, a submission accepted, candidate validation, approval applied and relearning. The receipt on acceptance is the same ID logged by the API. HTTP 202 confirms intake only.
 - With a compatible API, the next heartbeat can also report the most recent failed workflow, including its receipt, service, failure code and failure timestamp. The daemon suppresses repeats of the same failure during a process lifetime. Several failures between heartbeats can leave only the latest visible here. Use API container logs for each execution and failing agent.
 - These entries include service identifiers. They omit telemetry bodies, extracted values, YAML and credentials. Keep container log access restricted to operators.
+
+
+Gateway 0.1.2 advertises sample simulation support in its heartbeat. When the
+control plane attaches the original sanitized sample to a candidate, the gateway
+evaluates that candidate without installing it. The validation proof reports
+sample counts, matched and failed event indexes and a reason for each event.
+Approval is still required before activation. Older control planes can omit
+samples and continue using CEL compilation validation.

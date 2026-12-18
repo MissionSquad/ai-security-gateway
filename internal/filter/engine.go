@@ -99,17 +99,17 @@ func (e *Engine) CompileAndValidate(src string) (*CompiledServiceRule, error) {
 		}
 		return e.env.Program(a, cel.CostLimit(10000))
 	}
-	for _, src := range c.Filtering.Include {
+	for i, src := range c.Filtering.Include {
 		p, err := compile(src, true)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("filtering.include_conditions[%d]: invalid CEL expression or result type", i)
 		}
 		r.includes = append(r.includes, p)
 	}
-	for _, src := range c.Filtering.Exclude {
+	for i, src := range c.Filtering.Exclude {
 		p, err := compile(src, true)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("filtering.exclude_conditions[%d]: invalid CEL expression or result type", i)
 		}
 		r.excludes = append(r.excludes, p)
 	}
@@ -119,7 +119,7 @@ func (e *Engine) CompileAndValidate(src string) (*CompiledServiceRule, error) {
 		}
 		p, err := compile(src, false)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("extraction.fields: invalid CEL expression")
 		}
 		r.fields[name] = p
 	}
@@ -136,6 +136,12 @@ func (e *Engine) Lookup(name string) *CompiledServiceRule {
 	return e.rules[name]
 }
 func (r *CompiledServiceRule) Evaluate(ev otlp.Event) (map[string]any, error) {
+	result, _, err := r.EvaluateDetailed(ev)
+	return result, err
+}
+
+// EvaluateDetailed shares the production evaluator and supplies safe condition attribution.
+func (r *CompiledServiceRule) EvaluateDetailed(ev otlp.Event) (result map[string]any, reason string, failure error) {
 	vars := map[string]any{"signal_type": ev.SignalType, "service_name": ev.ServiceName, "time_unix_nano": ev.TimestampNano, "severity_number": ev.SeverityNumber, "body": ev.Body, "attributes": ev.Attributes, "resource_attrs": ev.ResourceAttrs}
 	matches := func(p cel.Program) (bool, error) {
 		v, _, err := p.Eval(vars)
@@ -148,42 +154,43 @@ func (r *CompiledServiceRule) Evaluate(ev otlp.Event) (map[string]any, error) {
 		}
 		return b, nil
 	}
-	for _, p := range r.excludes {
+	for i, p := range r.excludes {
 		b, err := matches(p)
 		if err != nil {
-			return nil, err
+			return nil, "CEL evaluation failed", err
 		}
 		if b {
-			return nil, nil
+			return nil, fmt.Sprintf("exclude_conditions[%d]", i), nil
 		}
 	}
 	included := false
-	for _, p := range r.includes {
+	for i, p := range r.includes {
 		b, err := matches(p)
 		if err != nil {
-			return nil, err
+			return nil, "CEL evaluation failed", err
 		}
 		if b {
 			included = true
+			reason = fmt.Sprintf("include_conditions[%d]", i)
 			break
 		}
 	}
 	if !included {
-		return nil, nil
+		return nil, "No include matched", nil
 	}
-	result := map[string]any{}
+	result = map[string]any{}
 	for name, p := range r.fields {
 		v, _, err := p.Eval(vars)
 		if err != nil {
-			return nil, fmt.Errorf("extract %s: %w", name, err)
+			return nil, "extraction.fields: evaluation failed", fmt.Errorf("extract %s: %w", name, err)
 		}
 		native, err := jsonValue(v)
 		if err != nil {
-			return nil, fmt.Errorf("extract %s: %w", name, err)
+			return nil, "extraction.fields: evaluation failed", fmt.Errorf("extract %s: %w", name, err)
 		}
 		result[name] = native
 	}
-	return result, nil
+	return result, reason, nil
 }
 
 // jsonValue converts CEL containers recursively without rounding integer nanoseconds.

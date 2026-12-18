@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,7 +24,7 @@ import (
 	"github.com/MissionSquad/keensoc/internal/sampler"
 )
 
-var Version = "0.1.1"
+var Version = "0.1.2"
 var denied = errors.New("gateway credential rejected")
 
 type serviceCounter struct {
@@ -51,18 +52,26 @@ type Client struct {
 	learning            sync.Map
 }
 type revision struct {
-	ServiceName string
-	Mode        string
-	Revision    int64
-	Digest      string
-	YAMLConfig  string
+	SampleEvents []otlp.Event
+	ServiceName  string
+	Mode         string
+	Revision     int64
+	Digest       string
+	YAMLConfig   string
+}
+type simulation struct {
+	Evaluated int      `json:"evaluated"`
+	Matched   []int    `json:"matched"`
+	Errors    []int    `json:"errors"`
+	Reasons   []string `json:"reasons"`
 }
 type validation struct {
-	ServiceName string `json:"serviceName"`
-	Revision    int64  `json:"revision"`
-	Digest      string `json:"digest"`
-	Valid       bool   `json:"valid"`
-	Error       string `json:"error,omitempty"`
+	Simulation  *simulation `json:"simulation,omitempty"`
+	ServiceName string      `json:"serviceName"`
+	Revision    int64       `json:"revision"`
+	Digest      string      `json:"digest"`
+	Valid       bool        `json:"valid"`
+	Error       string      `json:"error,omitempty"`
 }
 type response struct {
 	LastFailure *struct {
@@ -130,7 +139,7 @@ func open(ctx context.Context, cfg config.Config, db *sql.DB, engine *filter.Eng
 	// the names and revisions of cached services.
 	if gateway != "" && hash != digest(c.token) {
 		var reply response
-		probe, err := json.Marshal(map[string]any{"protocolVersion": 1, "version": Version, "gatewayId": gateway})
+		probe, err := json.Marshal(map[string]any{"protocolVersion": 1, "version": Version, "supportsSimulation": true, "gatewayId": gateway})
 		if err != nil {
 			return nil, err
 		}
@@ -249,7 +258,7 @@ func (c *Client) heartbeat(ctx context.Context) error {
 	}
 	body := map[string]any{
 		"serviceCounters": c.pendingCounters, "counterWindowId": c.counterWindowID,
-		"protocolVersion": 1, "version": Version,
+		"protocolVersion": 1, "version": Version, "supportsSimulation": true,
 		"configVersions": versions, "acknowledgedCommands": acks, "applyErrors": c.applyErrors,
 		"rawEventsPerSec":           float64(m.RawEvents-c.raw) / window,
 		"celDroppedPerSec":          float64(d-c.drops) / window,
@@ -309,12 +318,33 @@ func (c *Client) heartbeat(ctx context.Context) error {
 		if !validName(r.ServiceName) || r.Revision <= 0 || r.Digest != digest(r.YAMLConfig) {
 			continue
 		}
-		_, err := c.compile(r)
+		compiled, err := c.compile(r)
 		result := validation{ServiceName: r.ServiceName, Revision: r.Revision, Digest: r.Digest, Valid: err == nil}
 		if err != nil {
-			result.Error = "INVALID_CEL_OR_SCHEMA"
+			result.Error = safeCompileError(err)
 			slog.Warn("candidate rejected", "service", r.ServiceName, "revision", r.Revision, "code", result.Error)
 		} else {
+			if r.SampleEvents != nil {
+				result.Simulation = &simulation{Evaluated: len(r.SampleEvents), Matched: []int{}, Errors: []int{}, Reasons: []string{}}
+				for i, event := range r.SampleEvents {
+					reason := "No include matched"
+					if event.ServiceName != r.ServiceName {
+						result.Simulation.Errors = append(result.Simulation.Errors, i)
+						reason = "service_name: sample does not match candidate"
+					} else {
+						fields, detail, failure := compiled.EvaluateDetailed(event)
+						reason = detail
+						if failure != nil {
+							result.Simulation.Errors = append(result.Simulation.Errors, i)
+							reason = "CEL evaluation failed"
+						} else if fields != nil {
+							result.Simulation.Matched = append(result.Simulation.Matched, i)
+							reason = detail
+						}
+					}
+					result.Simulation.Reasons = append(result.Simulation.Reasons, reason)
+				}
+			}
 			slog.Info("candidate validated", "service", r.ServiceName, "revision", r.Revision)
 		}
 		c.validations = append(c.validations, result)
@@ -341,7 +371,10 @@ func (c *Client) heartbeat(ctx context.Context) error {
 
 func (c *Client) compile(r revision) (*filter.CompiledServiceRule, error) {
 	rule, err := c.engine.CompileAndValidate(r.YAMLConfig)
-	if err != nil || rule.ServiceName != r.ServiceName || rule.BatchSize > 1000 || !rule.HasField(allowedField) {
+	if err != nil {
+		return nil, err
+	}
+	if rule.ServiceName != r.ServiceName || rule.BatchSize > 1000 || !rule.HasField(allowedField) {
 		return nil, errors.New("invalid rule")
 	}
 	return rule, nil
@@ -406,4 +439,18 @@ func (c *Client) Run(ctx context.Context) error {
 			timer.Reset(time.Duration(28+jitter[0]%5) * time.Second)
 		}
 	}
+}
+
+// safeCompileError omits provider text and CEL literals from validation proofs.
+func safeCompileError(err error) string {
+	message := err.Error()
+	if strings.HasPrefix(message, "filtering.include_conditions[") || strings.HasPrefix(message, "filtering.exclude_conditions[") {
+		return message
+	}
+	for _, field := range []string{"version", "service_name", "max_batch_size", "batch_window_seconds", "extraction.fields"} {
+		if strings.HasPrefix(message, field) {
+			return field + ": invalid field value or expression"
+		}
+	}
+	return "yaml: invalid schema or CEL expression"
 }
