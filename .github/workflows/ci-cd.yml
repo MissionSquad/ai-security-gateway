@@ -6,12 +6,23 @@ permissions:
 
 jobs:
   test:
+    outputs:
+      version: ${{ steps.gateway.outputs.version }}
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Read gateway version
+        id: gateway
+        run: |
+          version=$(make version)
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" && "$GITHUB_REF_NAME" == v* ]]; then
+            echo "::error::Expected gateway tag v$version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: make vet
       - run: CGO_ENABLED=1 go test -race -coverprofile=coverage.out ./...
       - run: make build
@@ -50,6 +61,7 @@ jobs:
         with:
           images: ghcr.io/missionsquad/keensoc
           tags: |
+            type=raw,value=${{ needs.test.outputs.version }},priority=1000,enable=${{ github.ref == 'refs/heads/main' }}
             type=ref,event=branch
             type=ref,event=tag
             type=semver,pattern={{version}}
