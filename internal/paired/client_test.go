@@ -132,7 +132,7 @@ func TestProtocolReplayAndScope(t *testing.T) {
 	bad := strings.Replace(yaml, "severity_number >= 17", "severity_number >= secret_operand", 1)
 	candidates, _ := json.Marshal(map[string]any{"gatewayId": "A", "success": true, "candidateConfigs": []revision{
 		{nil, "auth", "PENDING_APPROVAL", 2, digest(bad), bad},
-		{[]otlp.Event{{ServiceName: "auth", SeverityNumber: 17, Attributes: map[string]any{}, ResourceAttrs: map[string]any{}}, {ServiceName: "other"}}, "auth", "PENDING_APPROVAL", 3, digest(yaml), yaml},
+		{[]otlp.Event{{ServiceName: "auth", SeverityNumber: 17, Attributes: map[string]any{"client.address": "203.0.113.1"}, ResourceAttrs: map[string]any{}}, {ServiceName: "other"}}, "auth", "PENDING_APPROVAL", 3, digest(yaml), yaml},
 	}})
 	replies <- string(candidates)
 	if err := c.heartbeat(ctx); err != nil {
@@ -142,7 +142,7 @@ func TestProtocolReplayAndScope(t *testing.T) {
 		t.Fatal("missing simulation")
 	}
 	simulation := c.validations[1].Simulation
-	if simulation.Evaluated != 2 || len(simulation.Errors) < 1 || simulation.Errors[len(simulation.Errors)-1] != 1 {
+	if simulation.Evaluated != 2 || len(simulation.Matched) != 1 || simulation.Matched[0] != 0 || len(simulation.Errors) != 1 || simulation.Errors[0] != 1 {
 		t.Fatalf("invalid simulation: %+v", simulation)
 	}
 	if strings.Contains(c.validations[0].Error, "secret_operand") || !strings.Contains(c.validations[0].Error, "include_conditions[0]") {
