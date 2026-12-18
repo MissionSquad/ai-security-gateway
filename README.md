@@ -166,13 +166,13 @@ The gateway persists active configurations, learning run secrets and processed c
 
 Run `make test` for the race-enabled package and HTTP integration tests, `make vet` for static analysis and `make build` for a CGO-disabled binary. The Go race detector requires CGO for testing. The integration suite uses a local Mission Squad HTTP stand-in and a real SQLite database.
 
-The included GitHub Actions workflow checks pushes and pull requests and publishes Linux amd64 and arm64 images to `ghcr.io/missionsquad/keensoc` on pushes to main and version tags. After the first successful main publication, use the following command for a smoke test.
+The included GitHub Actions workflow checks pushes and pull requests and publishes Linux amd64 and arm64 images to `ghcr.io/missionsquad/keensoc` on pushes to main and version tags. Each main build publishes the version reported by `make version` alongside `main` and the commit tag. Set `KEENSOC_EDGE_TAG=0.1.1` in the paired Compose environment for this release.
 
 ```sh
-docker pull ghcr.io/missionsquad/keensoc:main
+docker pull ghcr.io/missionsquad/keensoc:0.1.1
 ```
 
-For deployment, pin a verified release tag or digest. The control plane uses a separate image, `ghcr.io/missionsquad/keensoc-api`.
+Before releasing changed gateway code, update `Version` in `internal/paired/client.go`. A Git tag such as `v0.1.1` must match that value. Rebuilding the same version can replace its Docker tag. Pin a digest for an immutable deployment. The control plane uses a separate image, `ghcr.io/missionsquad/keensoc-api`.
 
 ## License
 
