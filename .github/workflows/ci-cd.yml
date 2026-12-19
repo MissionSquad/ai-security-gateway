@@ -59,13 +59,13 @@ jobs:
       - name: Check Docker Hub configuration
         id: hub
         env:
-          USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           if [[ -n "$USERNAME" && -n "$TOKEN" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Publishing only to GHCR. Set DOCKERHUB_USERNAME (variable) and DOCKERHUB_TOKEN (secret) to publish to Docker Hub."
+            echo "::warning::Publishing only to GHCR. Set the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets to publish to Docker Hub."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Log in to Docker Hub
@@ -73,7 +73,7 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: docker.io
-          username: ${{ vars.DOCKERHUB_USERNAME }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/metadata-action@v5
         id: meta

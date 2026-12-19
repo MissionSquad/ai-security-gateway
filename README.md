@@ -168,7 +168,7 @@ The gateway image is built once for Linux amd64 and arm64. To publish the same t
 
 | Setting | Type | Value |
 | --- | --- | --- |
-| `DOCKERHUB_USERNAME` | Variable | Docker ID of the token owner, or `missionsquad` for an organization token |
+| `DOCKERHUB_USERNAME` | Secret | Docker ID of the token owner, or `missionsquad` for an organization token |
 | `DOCKERHUB_TOKEN` | Secret | Docker Hub access token with pull and push access to `missionsquad/keensoc` |
 
 Without both settings, CI warns and publishes to GHCR only. Invalid credentials or a denied push fail the image job. Pull requests never publish. After publication, verify both architectures with `docker buildx imagetools inspect docker.io/missionsquad/keensoc:$(make version)`.
