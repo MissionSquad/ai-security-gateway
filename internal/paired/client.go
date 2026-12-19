@@ -178,8 +178,13 @@ func (c *Client) post(ctx context.Context, path string, data []byte, want int, d
 	if status != want {
 		return status, fmt.Errorf("edge %s returned %d", path, status)
 	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 2<<20+1))
-	if err != nil || len(raw) > 2<<20 || json.Unmarshal(raw, dest) != nil {
+	// Candidate simulation includes a sanitized sample alongside normal heartbeat data.
+	limit := 2 << 20
+	if path == "heartbeat" {
+		limit = 4 << 20
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, int64(limit+1)))
+	if err != nil || len(raw) > limit || json.Unmarshal(raw, dest) != nil {
 		return status, errors.New("invalid gateway response")
 	}
 	return status, nil
