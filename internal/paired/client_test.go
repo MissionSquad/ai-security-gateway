@@ -131,13 +131,24 @@ func TestProtocolReplayAndScope(t *testing.T) {
 	}
 	bad := strings.Replace(yaml, "severity_number >= 17", "severity_number >= secret_operand", 1)
 	candidates, _ := json.Marshal(map[string]any{"gatewayId": "A", "success": true, "candidateConfigs": []revision{
-		{"auth", "PENDING_APPROVAL", 2, digest(bad), bad},
-		{"auth", "PENDING_APPROVAL", 3, digest(yaml), yaml},
+		{nil, "auth", "PENDING_APPROVAL", 2, digest(bad), bad},
+		{[]otlp.Event{{ServiceName: "auth", SeverityNumber: 17, Attributes: map[string]any{"client.address": "203.0.113.1"}, ResourceAttrs: map[string]any{}}, {ServiceName: "other"}}, "auth", "PENDING_APPROVAL", 3, digest(yaml), yaml},
 	}})
 	replies <- string(candidates)
 	if err := c.heartbeat(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if len(c.validations) != 2 || c.validations[1].Simulation == nil {
+		t.Fatal("missing simulation")
+	}
+	simulation := c.validations[1].Simulation
+	if simulation.Evaluated != 2 || len(simulation.Matched) != 1 || simulation.Matched[0] != 0 || len(simulation.Errors) != 1 || simulation.Errors[0] != 1 {
+		t.Fatalf("invalid simulation: %+v", simulation)
+	}
+	if strings.Contains(c.validations[0].Error, "secret_operand") || !strings.Contains(c.validations[0].Error, "include_conditions[0]") {
+		t.Fatal("compile error must identify field without exposing literals")
+	}
+
 	<-requests
 	if engine.Lookup("auth") != nil {
 		t.Fatal("candidate activated before approval")
@@ -156,7 +167,7 @@ func TestProtocolReplayAndScope(t *testing.T) {
 	if rule == nil {
 		t.Fatal("missing active config")
 	}
-	for _, r := range []revision{{"auth", "ACTIVE", 3, digest(yaml), yaml}, {"auth", "ACTIVE", 4, digest(yaml + "\n"), yaml + "\n"}, {"auth", "ACTIVE", 5, "bad", yaml}, {"auth", "PENDING_APPROVAL", 5, digest(yaml), yaml}, {"wrong", "ACTIVE", 5, digest(yaml), yaml}, {"auth", "ACTIVE", 5, digest("bad"), "bad"}} {
+	for _, r := range []revision{{nil, "auth", "ACTIVE", 3, digest(yaml), yaml}, {nil, "auth", "ACTIVE", 4, digest(yaml + "\n"), yaml + "\n"}, {nil, "auth", "ACTIVE", 5, "bad", yaml}, {nil, "auth", "PENDING_APPROVAL", 5, digest(yaml), yaml}, {nil, "wrong", "ACTIVE", 5, digest(yaml), yaml}, {nil, "auth", "ACTIVE", 5, digest("bad"), "bad"}} {
 		if c.apply(ctx, r) == nil || engine.Lookup("auth") != rule {
 			t.Fatal("invalid update applied", r)
 		}
