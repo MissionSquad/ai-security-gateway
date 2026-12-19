@@ -119,7 +119,7 @@ func (e *Engine) CompileAndValidate(src string) (*CompiledServiceRule, error) {
 		}
 		p, err := compile(src, false)
 		if err != nil {
-			return nil, fmt.Errorf("extraction.fields: invalid CEL expression")
+			return nil, fmt.Errorf("extraction.fields.%s: invalid CEL expression", name)
 		}
 		r.fields[name] = p
 	}
@@ -136,12 +136,15 @@ func (e *Engine) Lookup(name string) *CompiledServiceRule {
 	return e.rules[name]
 }
 func (r *CompiledServiceRule) Evaluate(ev otlp.Event) (map[string]any, error) {
-	result, _, err := r.EvaluateDetailed(ev)
+	result, _, err := r.evaluate(ev, false)
 	return result, err
 }
 
 // EvaluateDetailed shares the production evaluator and supplies safe condition attribution.
 func (r *CompiledServiceRule) EvaluateDetailed(ev otlp.Event) (result map[string]any, reason string, failure error) {
+	return r.evaluate(ev, true)
+}
+func (r *CompiledServiceRule) evaluate(ev otlp.Event, explain bool) (result map[string]any, reason string, failure error) {
 	vars := map[string]any{"signal_type": ev.SignalType, "service_name": ev.ServiceName, "time_unix_nano": ev.TimestampNano, "severity_number": ev.SeverityNumber, "body": ev.Body, "attributes": ev.Attributes, "resource_attrs": ev.ResourceAttrs}
 	matches := func(p cel.Program) (bool, error) {
 		v, _, err := p.Eval(vars)
@@ -157,21 +160,26 @@ func (r *CompiledServiceRule) EvaluateDetailed(ev otlp.Event) (result map[string
 	for i, p := range r.excludes {
 		b, err := matches(p)
 		if err != nil {
-			return nil, "CEL evaluation failed", err
+			return nil, fmt.Sprintf("filtering.exclude_conditions[%d]: evaluation failed", i), err
 		}
 		if b {
-			return nil, fmt.Sprintf("exclude_conditions[%d]", i), nil
+			if explain {
+				reason = fmt.Sprintf("exclude_conditions[%d]", i)
+			}
+			return nil, reason, nil
 		}
 	}
 	included := false
 	for i, p := range r.includes {
 		b, err := matches(p)
 		if err != nil {
-			return nil, "CEL evaluation failed", err
+			return nil, fmt.Sprintf("filtering.include_conditions[%d]: evaluation failed", i), err
 		}
 		if b {
 			included = true
-			reason = fmt.Sprintf("include_conditions[%d]", i)
+			if explain {
+				reason = fmt.Sprintf("include_conditions[%d]", i)
+			}
 			break
 		}
 	}
@@ -182,11 +190,11 @@ func (r *CompiledServiceRule) EvaluateDetailed(ev otlp.Event) (result map[string
 	for name, p := range r.fields {
 		v, _, err := p.Eval(vars)
 		if err != nil {
-			return nil, "extraction.fields: evaluation failed", fmt.Errorf("extract %s: %w", name, err)
+			return nil, "extraction.fields." + name + ": evaluation failed", fmt.Errorf("extract %s: %w", name, err)
 		}
 		native, err := jsonValue(v)
 		if err != nil {
-			return nil, "extraction.fields: evaluation failed", fmt.Errorf("extract %s: %w", name, err)
+			return nil, "extraction.fields." + name + ": evaluation failed", fmt.Errorf("extract %s: %w", name, err)
 		}
 		result[name] = native
 	}

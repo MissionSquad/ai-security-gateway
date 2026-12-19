@@ -341,7 +341,7 @@ func (c *Client) heartbeat(ctx context.Context) error {
 						reason = detail
 						if failure != nil {
 							result.Simulation.Errors = append(result.Simulation.Errors, i)
-							reason = "CEL evaluation failed"
+							reason = detail
 						} else if fields != nil {
 							result.Simulation.Matched = append(result.Simulation.Matched, i)
 							reason = detail
@@ -450,6 +450,9 @@ func (c *Client) Run(ctx context.Context) error {
 func safeCompileError(err error) string {
 	message := err.Error()
 	if strings.HasPrefix(message, "filtering.include_conditions[") || strings.HasPrefix(message, "filtering.exclude_conditions[") {
+		return message
+	}
+	if field, _, ok := strings.Cut(strings.TrimPrefix(message, "extraction.fields."), ":"); ok && strings.HasPrefix(message, "extraction.fields.") && allowedField(field) {
 		return message
 	}
 	for _, field := range []string{"version", "service_name", "max_batch_size", "batch_window_seconds", "extraction.fields"} {
